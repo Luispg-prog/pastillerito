@@ -26,6 +26,8 @@ import { CalendarView } from './components/CalendarView';
 import { ClinicalHistoryView } from './components/ClinicalHistoryView';
 import { DashboardView } from './components/DashboardView';
 import { DosesView } from './components/DosesView';
+import { ExportPdfModal } from './components/ExportPdfModal';
+import { ProfileAvatar } from './components/ProfileAvatar';
 import { ProfileModal } from './components/ProfileModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { StockView } from './components/StockView';
@@ -41,8 +43,9 @@ import {
   PatientProfile,
   Treatment,
 } from './types/medicontrol';
-import { exportClinicalReportPDF } from './utils/pdfExport';
 import {
+  addDaysISO,
+  formatShortDate,
   generateId,
   getTodayISO,
   loadStore,
@@ -159,6 +162,7 @@ export default function App() {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [confirmDeleteProfileId, setConfirmDeleteProfileId] = useState<string | null>(null);
   const [quickAddMedTrigger, setQuickAddMedTrigger] = useState(0);
+  const [exportPdfModalOpen, setExportPdfModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
@@ -260,8 +264,50 @@ export default function App() {
     showToast('Perfil eliminado');
   };
 
+  const buildPickupEvent = (
+    profileId: string,
+    med: Pick<Medication, 'name' | 'concentration' | 'unitLabel'>,
+    quantity: number,
+    coverageDays: number
+  ): MedicalEvent => {
+    const safeDays = Math.max(1, coverageDays);
+    const pickupDateISO = addDaysISO(getTodayISO(), safeDays);
+    const medTitle = med.concentration
+      ? `${med.name} (${med.concentration})`
+      : med.name;
+    return {
+      id: generateId('evt'),
+      profileId,
+      dateISO: pickupDateISO,
+      time: '09:00',
+      type: 'Renovación Receta',
+      title: `Retirar medicación: ${medTitle}`,
+      location: 'Farmacia',
+      notes: `Cobertura cargada por ${safeDays} días (${Number(quantity.toFixed(2))} ${med.unitLabel}). Alerta 3 días antes.`,
+      completed: false,
+      alertDaysBefore: 3,
+    };
+  };
+
   // Medication handlers
-  const handleAddMedication = (med: Medication) => {
+  const handleAddMedication = (med: Medication, coverageDays?: number) => {
+    if (coverageDays && coverageDays > 0) {
+      const pickupEvt = buildPickupEvent(
+        med.profileId,
+        med,
+        med.stock,
+        coverageDays
+      );
+      setStore((prev) => ({
+        ...prev,
+        medications: [med, ...prev.medications],
+        medicalEvents: [...prev.medicalEvents, pickupEvt],
+      }));
+      showToast(
+        `${med.name} agregado al stock · Retiro agendado para ${formatShortDate(pickupEvt.dateISO)} (alerta 3d antes)`
+      );
+      return;
+    }
     setStore((prev) => ({ ...prev, medications: [med, ...prev.medications] }));
     showToast(`${med.name} agregado al stock`);
   };
@@ -452,21 +498,8 @@ export default function App() {
   };
 
   const handleExportPDF = () => {
-    exportClinicalReportPDF(
-      activeProfile,
-      profileMeds,
-      profileTreatments,
-      profileRecords
-    );
-    showToast('Informe PDF generado');
+    setExportPdfModalOpen(true);
   };
-
-  const initials = activeProfile.name
-    .split(' ')
-    .slice(0, 2)
-    .map((n) => n[0])
-    .join('')
-    .toUpperCase();
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 dark:bg-[#090D16] dark:text-slate-100">
@@ -488,12 +521,12 @@ export default function App() {
             className="flex w-full min-h-[48px] items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-2 text-left transition-colors hover:bg-slate-100/80 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:bg-slate-800"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold text-white shrink-0"
-                style={{ backgroundColor: activeProfile.avatarColor }}
-              >
-                {initials}
-              </div>
+              <ProfileAvatar
+                name={activeProfile.name}
+                avatarColor={activeProfile.avatarColor}
+                avatarEmoji={activeProfile.avatarEmoji}
+                size="md"
+              />
               <div className="min-w-0">
                 <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
                   {activeProfile.name}
@@ -557,9 +590,11 @@ export default function App() {
                                 : 'text-slate-700 dark:text-slate-300'
                             }`}
                           >
-                            <span
-                              className="h-2.5 w-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: p.avatarColor }}
+                            <ProfileAvatar
+                              name={p.name}
+                              avatarColor={p.avatarColor}
+                              avatarEmoji={p.avatarEmoji}
+                              size="sm"
                             />
                             <span className="truncate">{p.name}</span>
                           </button>
@@ -675,9 +710,11 @@ export default function App() {
             onClick={() => setMobileMoreOpen(true)}
             className="inline-flex min-h-[36px] items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
-            <span
-              className="h-2.5 w-2.5 rounded-full shrink-0"
-              style={{ backgroundColor: activeProfile.avatarColor }}
+            <ProfileAvatar
+              name={activeProfile.name}
+              avatarColor={activeProfile.avatarColor}
+              avatarEmoji={activeProfile.avatarEmoji}
+              size="xs"
             />
             <span className="max-w-[110px] truncate">{activeProfile.name}</span>
           </button>
@@ -790,12 +827,122 @@ export default function App() {
               profile={activeProfile}
               medications={profileMeds}
               treatments={profileTreatments}
-              onSaveToStock={(medId, quantity) => {
+              onSaveToStock={(medId, quantity, coverageDays) => {
                 const med = profileMeds.find((m) => m.id === medId);
                 if (!med || quantity <= 0) return;
-                handleAdjustStock(medId, quantity);
+                const pickupEvt =
+                  coverageDays > 0
+                    ? buildPickupEvent(activeProfile.id, med, quantity, coverageDays)
+                    : null;
+
+                setStore((prev) => {
+                  const nextMeds = prev.medications.map((m) =>
+                    m.id === medId
+                      ? {
+                          ...m,
+                          stock: Math.max(0, Number((m.stock + quantity).toFixed(2))),
+                          updatedAt: new Date().toISOString(),
+                        }
+                      : m
+                  );
+                  if (!pickupEvt) {
+                    return { ...prev, medications: nextMeds };
+                  }
+                  const withoutDuplicate = prev.medicalEvents.filter(
+                    (e) =>
+                      !(
+                        e.profileId === activeProfile.id &&
+                        !e.completed &&
+                        e.dateISO === pickupEvt.dateISO &&
+                        e.title === pickupEvt.title
+                      )
+                  );
+                  return {
+                    ...prev,
+                    medications: nextMeds,
+                    medicalEvents: [...withoutDuplicate, pickupEvt],
+                  };
+                });
+
                 showToast(
-                  `+${Number(quantity.toFixed(2))} ${med.unitLabel} guardadas en el stock de ${med.name}`
+                  pickupEvt
+                    ? `+${Number(quantity.toFixed(2))} ${med.unitLabel} en ${med.name} · Retiro agendado el ${formatShortDate(pickupEvt.dateISO)} (alerta 3d antes)`
+                    : `+${Number(quantity.toFixed(2))} ${med.unitLabel} guardadas en el stock de ${med.name}`
+                );
+              }}
+              onSaveAllToStock={(existingItems, newMedications, coverageDays) => {
+                const totalSaved = existingItems.length + newMedications.length;
+                if (totalSaved === 0) return;
+
+                const qtyById = new Map(
+                  existingItems.map((item) => [item.medicationId, item.quantity])
+                );
+                const newPickupEvents: MedicalEvent[] = [];
+
+                if (coverageDays > 0) {
+                  existingItems.forEach((item) => {
+                    const med = profileMeds.find((m) => m.id === item.medicationId);
+                    if (med) {
+                      newPickupEvents.push(
+                        buildPickupEvent(
+                          activeProfile.id,
+                          med,
+                          item.quantity,
+                          coverageDays
+                        )
+                      );
+                    }
+                  });
+                  newMedications.forEach((med) => {
+                    newPickupEvents.push(
+                      buildPickupEvent(med.profileId, med, med.stock, coverageDays)
+                    );
+                  });
+                }
+
+                setStore((prev) => {
+                  const updatedMeds = prev.medications.map((m) => {
+                    const addQty = qtyById.get(m.id);
+                    if (!addQty) return m;
+                    return {
+                      ...m,
+                      stock: Math.max(0, Number((m.stock + addQty).toFixed(2))),
+                      updatedAt: new Date().toISOString(),
+                    };
+                  });
+
+                  const nextMeds =
+                    newMedications.length > 0
+                      ? [...newMedications, ...updatedMeds]
+                      : updatedMeds;
+
+                  if (newPickupEvents.length === 0) {
+                    return { ...prev, medications: nextMeds };
+                  }
+
+                  const filteredEvents = prev.medicalEvents.filter(
+                    (existing) =>
+                      !newPickupEvents.some(
+                        (np) =>
+                          existing.profileId === np.profileId &&
+                          !existing.completed &&
+                          existing.dateISO === np.dateISO &&
+                          existing.title === np.title
+                      )
+                  );
+
+                  return {
+                    ...prev,
+                    medications: nextMeds,
+                    medicalEvents: [...filteredEvents, ...newPickupEvents],
+                  };
+                });
+
+                const firstDate = newPickupEvents[0]?.dateISO;
+                showToast(
+                  firstDate
+                    ? `${totalSaved} medicamento(s) guardados en stock · Retiros agendados el ${formatShortDate(firstDate)} (alerta 3d antes)`
+                    : `${totalSaved} medicamento(s) guardados en stock`
                 );
               }}
               onAddMedication={handleAddMedication}
@@ -968,9 +1115,11 @@ export default function App() {
                             onClick={() => handleSelectProfile(p.id)}
                             className="flex min-h-[40px] min-w-0 flex-1 items-center gap-2.5 text-left"
                           >
-                            <span
-                              className="h-3 w-3 rounded-full shrink-0"
-                              style={{ backgroundColor: p.avatarColor }}
+                            <ProfileAvatar
+                              name={p.name}
+                              avatarColor={p.avatarColor}
+                              avatarEmoji={p.avatarEmoji}
+                              size="sm"
                             />
                             <div className="min-w-0">
                               <div
@@ -1075,6 +1224,18 @@ export default function App() {
           onSave={handleSaveProfile}
           onDelete={handleDeleteProfile}
           onClose={() => setProfileModalState({ open: false, target: null })}
+        />
+      )}
+
+      {/* Export PDF & Email Modal */}
+      {exportPdfModalOpen && (
+        <ExportPdfModal
+          profile={activeProfile}
+          medications={profileMeds}
+          treatments={profileTreatments}
+          records={profileRecords}
+          onClose={() => setExportPdfModalOpen(false)}
+          onNotified={showToast}
         />
       )}
 

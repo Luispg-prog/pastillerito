@@ -28,6 +28,7 @@ export function createInitialStore(): MediControlStore {
         primaryDoctor: 'Dra. Valeria Méndez (Clínica Médica)',
         emergencyPhone: '+54 11 4589-2210',
         avatarColor: '#1D4ED8',
+        avatarEmoji: 'face-1',
         createdAt: today.toISOString(),
       },
       {
@@ -43,6 +44,7 @@ export function createInitialStore(): MediControlStore {
         primaryDoctor: 'Dr. Julián Paredes (Pediatría)',
         emergencyPhone: '+54 11 4589-2210',
         avatarColor: '#0F766E',
+        avatarEmoji: 'face-2',
         createdAt: today.toISOString(),
       },
     ],

@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  BellRing,
   Calendar,
   Check,
   Clock,
@@ -21,6 +22,7 @@ import {
   PatientProfile,
   Treatment,
 } from '../types/medicontrol';
+import { ProfileAvatar } from './ProfileAvatar';
 import {
   calculateAgeLabel,
   daysUntilDate,
@@ -109,8 +111,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     b.dateISO.localeCompare(a.dateISO)
   )[0];
 
+  const activeEventAlerts = medicalEvents
+    .filter((e) => {
+      if (e.completed || !e.alertDaysBefore || e.alertDaysBefore <= 0) return false;
+      const daysLeft = daysUntilDate(e.dateISO);
+      return daysLeft >= 0 && daysLeft <= e.alertDaysBefore;
+    })
+    .sort((a, b) => a.dateISO.localeCompare(b.dateISO));
+
   return (
     <div className="space-y-8">
+      {activeEventAlerts.length > 0 && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/75 p-4 dark:border-amber-900/50 dark:bg-amber-950/30">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <BellRing className="h-4 w-4 text-amber-700 dark:text-amber-400 shrink-0" />
+              <h2 className="text-xs font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                Alertas próximas de almanaque ({activeEventAlerts.length})
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('almanaque')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-200"
+            >
+              Ver almanaque
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {activeEventAlerts.map((evt) => {
+              const daysLeft = daysUntilDate(evt.dateISO);
+              return (
+                <div
+                  key={evt.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-amber-200/80 bg-white/80 px-3.5 py-2.5 dark:border-amber-900/40 dark:bg-slate-900/80"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {evt.title}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      {formatShortDate(evt.dateISO)} · {evt.type}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-mono text-xs font-bold text-amber-700 tabular-nums dark:text-amber-400">
+                    {daysLeft === 0
+                      ? 'Hoy'
+                      : daysLeft === 1
+                        ? 'En 1 día'
+                        : `En ${daysLeft} días`}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {/* Top Clinical Summary Strip */}
       <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div className="rounded-2xl border border-slate-200/90 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -474,17 +531,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <section className="rounded-2xl border border-slate-200/90 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-3.5">
-                <div
-                  className="flex h-12 w-12 items-center justify-center rounded-2xl text-base font-bold text-white shrink-0"
-                  style={{ backgroundColor: profile.avatarColor }}
-                >
-                  {profile.name
-                    .split(' ')
-                    .slice(0, 2)
-                    .map((n) => n[0])
-                    .join('')
-                    .toUpperCase()}
-                </div>
+                <ProfileAvatar
+                  name={profile.name}
+                  avatarColor={profile.avatarColor}
+                  avatarEmoji={profile.avatarEmoji}
+                  size="lg"
+                />
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                     {profile.name}
@@ -605,7 +657,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     {latestRecord.vitals.glucose && (
                       <div>Gluc: {latestRecord.vitals.glucose}</div>
                     )}
+                    {latestRecord.vitals.oxygenSaturation && (
+                      <div>SatO₂: {latestRecord.vitals.oxygenSaturation}</div>
+                    )}
+                    {latestRecord.vitals.weight && (
+                      <div>Peso: {latestRecord.vitals.weight}</div>
+                    )}
+                    {latestRecord.vitals.height && (
+                      <div>Talla: {latestRecord.vitals.height}</div>
+                    )}
                   </div>
+                )}
+                {latestRecord.vaccines && (
+                  <p className="mt-2.5 text-xs text-slate-600 dark:text-slate-300">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      Vacunas:
+                    </span>{' '}
+                    {latestRecord.vaccines}
+                  </p>
                 )}
               </div>
             ) : (

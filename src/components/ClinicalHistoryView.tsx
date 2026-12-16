@@ -12,6 +12,7 @@ import { formatShortDate, generateId, getTodayISO } from '../utils/storage';
 
 const RECORD_TYPES: ClinicalRecordType[] = [
   'Consulta Médica',
+  'Control Domiciliario',
   'Estudio / Laboratorio',
   'Diagnóstico',
   'Signos Vitales',
@@ -67,7 +68,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar diagnóstico, estudio o profesional..."
-              className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+              className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
             />
           </div>
 
@@ -180,22 +181,41 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
                 rec.vitals?.heartRate ||
                 rec.vitals?.temperature ||
                 rec.vitals?.glucose ||
+                rec.vitals?.oxygenSaturation ||
+                rec.vitals?.weight ||
+                rec.vitals?.height ||
+                rec.vaccines ||
                 rec.attachmentsNote) && (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3.5 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono tabular-nums">
-                    {rec.vitals?.bloodPressure && (
-                      <span>TA: {rec.vitals.bloodPressure}</span>
+                <div className="mt-4 space-y-2 border-t border-slate-100 pt-3.5 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono tabular-nums">
+                      {rec.vitals?.bloodPressure && (
+                        <span>TA: {rec.vitals.bloodPressure}</span>
+                      )}
+                      {rec.vitals?.heartRate && <span>FC: {rec.vitals.heartRate}</span>}
+                      {rec.vitals?.temperature && (
+                        <span>T°: {rec.vitals.temperature}</span>
+                      )}
+                      {rec.vitals?.glucose && <span>Gluc: {rec.vitals.glucose}</span>}
+                      {rec.vitals?.oxygenSaturation && (
+                        <span>SatO₂: {rec.vitals.oxygenSaturation}</span>
+                      )}
+                      {rec.vitals?.weight && <span>Peso: {rec.vitals.weight}</span>}
+                      {rec.vitals?.height && <span>Talla: {rec.vitals.height}</span>}
+                    </div>
+                    {rec.attachmentsNote && (
+                      <span className="text-slate-500 dark:text-slate-400">
+                        Archivo: {rec.attachmentsNote}
+                      </span>
                     )}
-                    {rec.vitals?.heartRate && <span>FC: {rec.vitals.heartRate}</span>}
-                    {rec.vitals?.temperature && (
-                      <span>T°: {rec.vitals.temperature}</span>
-                    )}
-                    {rec.vitals?.glucose && <span>Gluc: {rec.vitals.glucose}</span>}
                   </div>
-                  {rec.attachmentsNote && (
-                    <span className="text-slate-500 dark:text-slate-400">
-                      Archivo: {rec.attachmentsNote}
-                    </span>
+                  {rec.vaccines && (
+                    <div className="text-xs text-slate-600 dark:text-slate-300">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        Vacunas:
+                      </span>{' '}
+                      {rec.vaccines}
+                    </div>
                   )}
                 </div>
               )}
@@ -253,6 +273,12 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
     record?.vitals?.temperature ?? ''
   );
   const [glucose, setGlucose] = useState(record?.vitals?.glucose ?? '');
+  const [oxygenSaturation, setOxygenSaturation] = useState(
+    record?.vitals?.oxygenSaturation ?? ''
+  );
+  const [weight, setWeight] = useState(record?.vitals?.weight ?? '');
+  const [height, setHeight] = useState(record?.vitals?.height ?? '');
+  const [vaccines, setVaccines] = useState(record?.vaccines ?? '');
   const [attachmentsNote, setAttachmentsNote] = useState(
     record?.attachmentsNote ?? ''
   );
@@ -260,7 +286,14 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !summary.trim()) return;
-    const hasVitals = bloodPressure || heartRate || temperature || glucose;
+    const hasVitals =
+      bloodPressure ||
+      heartRate ||
+      temperature ||
+      glucose ||
+      oxygenSaturation ||
+      weight ||
+      height;
     onSave({
       id: record?.id ?? generateId('rec'),
       profileId,
@@ -275,8 +308,12 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
             heartRate: heartRate.trim() || undefined,
             temperature: temperature.trim() || undefined,
             glucose: glucose.trim() || undefined,
+            oxygenSaturation: oxygenSaturation.trim() || undefined,
+            weight: weight.trim() || undefined,
+            height: height.trim() || undefined,
           }
         : undefined,
+      vaccines: vaccines.trim() || undefined,
       attachmentsNote: attachmentsNote.trim() || undefined,
     });
   };
@@ -309,7 +346,7 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
                 required
                 value={dateISO}
                 onChange={(e) => setDateISO(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
 
@@ -320,7 +357,7 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
               <select
                 value={type}
                 onChange={(e) => setType(e.target.value as ClinicalRecordType)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               >
                 {RECORD_TYPES.map((t) => (
                   <option key={t} value={t}>
@@ -342,7 +379,7 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Ej. Control cardiológico anual"
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
 
@@ -355,7 +392,7 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
                 value={doctorOrCenter}
                 onChange={(e) => setDoctorOrCenter(e.target.value)}
                 placeholder="Dra. López · Clínica San Lucas"
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
           </div>
@@ -370,7 +407,7 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               placeholder="Describí los hallazgos, valores de laboratorio o cambios de medicación..."
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
             />
           </div>
 
@@ -384,7 +421,7 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
                 value={bloodPressure}
                 onChange={(e) => setBloodPressure(e.target.value)}
                 placeholder="120/80 mmHg"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
             <div>
@@ -396,7 +433,7 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
                 value={heartRate}
                 onChange={(e) => setHeartRate(e.target.value)}
                 placeholder="72 lpm"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
             <div>
@@ -408,7 +445,7 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
                 value={temperature}
                 onChange={(e) => setTemperature(e.target.value)}
                 placeholder="36.6 °C"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
             <div>
@@ -420,22 +457,73 @@ const ClinicalRecordModal: React.FC<ClinicalRecordModalProps> = ({
                 value={glucose}
                 onChange={(e) => setGlucose(e.target.value)}
                 placeholder="92 mg/dL"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                Saturación O₂
+              </label>
+              <input
+                type="text"
+                value={oxygenSaturation}
+                onChange={(e) => setOxygenSaturation(e.target.value)}
+                placeholder="98%"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                Peso
+              </label>
+              <input
+                type="text"
+                value={weight}
+                onChange={(e) => setWeight(e.target.value)}
+                placeholder="70 kg"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                Talla
+              </label>
+              <input
+                type="text"
+                value={height}
+                onChange={(e) => setHeight(e.target.value)}
+                placeholder="170 cm"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Referencia de estudio / archivo adjunto
-            </label>
-            <input
-              type="text"
-              value={attachmentsNote}
-              onChange={(e) => setAttachmentsNote(e.target.value)}
-              placeholder="Ej. Orden médica #481 o carpeta Estudios 2026"
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-            />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Vacunas aplicadas
+              </label>
+              <input
+                type="text"
+                value={vaccines}
+                onChange={(e) => setVaccines(e.target.value)}
+                placeholder="Ej. Antigripal, Neumococo, COVID-19..."
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Referencia de estudio / archivo adjunto
+              </label>
+              <input
+                type="text"
+                value={attachmentsNote}
+                onChange={(e) => setAttachmentsNote(e.target.value)}
+                placeholder="Ej. Orden médica #481 o carpeta Estudios 2026"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+              />
+            </div>
           </div>
 
           <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">

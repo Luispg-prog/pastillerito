@@ -98,6 +98,15 @@ export function getTodayISO(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function addDaysISO(baseDateISO: string, days: number): string {
+  const date = new Date(`${baseDateISO}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function daysUntilDate(dateISO: string): number {
   if (!dateISO) return 9999;
   const today = new Date();

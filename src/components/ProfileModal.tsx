@@ -2,6 +2,12 @@ import React, { useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { PatientProfile } from '../types/medicontrol';
 import { generateId } from '../utils/storage';
+import {
+  normalizeUserFaceId,
+  ProfileAvatar,
+  USER_FACE_OPTIONS,
+  UserFaceGraphic,
+} from './ProfileAvatar';
 
 const AVATAR_PALETTE = [
   '#1D4ED8',
@@ -41,6 +47,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [primaryDoctor, setPrimaryDoctor] = useState(profile?.primaryDoctor ?? '');
   const [emergencyPhone, setEmergencyPhone] = useState(profile?.emergencyPhone ?? '');
   const [avatarColor, setAvatarColor] = useState(profile?.avatarColor ?? AVATAR_PALETTE[0]);
+  const [avatarEmoji, setAvatarEmoji] = useState(
+    profile ? normalizeUserFaceId(profile.avatarEmoji) : USER_FACE_OPTIONS[0].id
+  );
+
+  const initials =
+    name
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((n) => n[0])
+      .join('')
+      .toUpperCase() || 'PA';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,6 +77,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       primaryDoctor: primaryDoctor.trim(),
       emergencyPhone: emergencyPhone.trim(),
       avatarColor,
+      avatarEmoji: avatarEmoji || undefined,
       createdAt: profile?.createdAt ?? new Date().toISOString(),
     });
   };
@@ -96,7 +116,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ej. Elena Morales"
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100 dark:focus:border-blue-500"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100 dark:focus:border-blue-500"
               />
             </div>
 
@@ -109,7 +129,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 value={relation}
                 onChange={(e) => setRelation(e.target.value)}
                 placeholder="Titular, Hijo, Madre, Adulto Mayor..."
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100 dark:focus:border-blue-500"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100 dark:focus:border-blue-500"
               />
             </div>
           </div>
@@ -123,7 +143,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 type="date"
                 value={birthDate}
                 onChange={(e) => setBirthDate(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-xs text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-xs text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
 
@@ -134,7 +154,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               <select
                 value={bloodType}
                 onChange={(e) => setBloodType(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               >
                 {BLOOD_TYPES.map((bt) => (
                   <option key={bt} value={bt}>
@@ -154,7 +174,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 min="0.5"
                 value={weightKg}
                 onChange={(e) => setWeightKg(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
 
@@ -168,7 +188,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 min="30"
                 value={heightCm}
                 onChange={(e) => setHeightCm(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
           </div>
@@ -182,7 +202,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               value={allergies}
               onChange={(e) => setAllergies(e.target.value)}
               placeholder="Ej. Penicilina, AINES, látex..."
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
             />
           </div>
 
@@ -195,7 +215,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               value={conditions}
               onChange={(e) => setConditions(e.target.value)}
               placeholder="Ej. Hipertensión, hipotiroidismo, asma..."
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
             />
           </div>
 
@@ -209,7 +229,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 value={primaryDoctor}
                 onChange={(e) => setPrimaryDoctor(e.target.value)}
                 placeholder="Dr./Dra. y especialidad"
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
 
@@ -222,30 +242,89 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 value={emergencyPhone}
                 onChange={(e) => setEmergencyPhone(e.target.value)}
                 placeholder="+54 11 ..."
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
               />
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Color identificatorio del perfil
-            </label>
-            <div className="mt-2 flex flex-wrap gap-2.5">
-              {AVATAR_PALETTE.map((hex) => (
+          <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/40">
+            <div className="flex items-center gap-3.5">
+              <ProfileAvatar
+                name={name || 'PA'}
+                avatarColor={avatarColor}
+                avatarEmoji={avatarEmoji || undefined}
+                size="lg"
+                className="shadow-sm"
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Personalización del perfil
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Elegí una cara y un color identificatorio.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Cara del usuario (5 opciones)
+              </label>
+              <div className="mt-2 flex flex-wrap items-center gap-2.5">
+                {USER_FACE_OPTIONS.map((face) => {
+                  const selected = avatarEmoji === face.id;
+                  return (
+                    <button
+                      key={face.id}
+                      type="button"
+                      onClick={() => setAvatarEmoji(face.id)}
+                      aria-label={`Seleccionar cara ${face.label}`}
+                      title={face.label}
+                      className={`flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl border bg-[#F9F2E0] p-0.5 transition-all ${
+                        selected
+                          ? 'scale-105 border-blue-600 ring-2 ring-blue-600/30 dark:border-blue-400'
+                          : 'border-slate-200 hover:border-slate-300 dark:border-slate-700'
+                      }`}
+                    >
+                      <UserFaceGraphic face={face} className="h-full w-full rounded-lg" />
+                    </button>
+                  );
+                })}
                 <button
-                  key={hex}
                   type="button"
-                  onClick={() => setAvatarColor(hex)}
-                  aria-label={`Seleccionar color ${hex}`}
-                  className={`h-8 w-8 rounded-full transition-transform ${
-                    avatarColor === hex
-                      ? 'scale-110 ring-2 ring-slate-900 ring-offset-2 dark:ring-white dark:ring-offset-slate-900'
-                      : 'opacity-80 hover:opacity-100'
+                  onClick={() => setAvatarEmoji('')}
+                  aria-label="Usar iniciales en lugar de cara"
+                  className={`flex h-12 items-center justify-center rounded-xl border px-3 text-xs font-semibold transition-all ${
+                    avatarEmoji === ''
+                      ? 'border-blue-600 bg-blue-50 text-blue-700 ring-2 ring-blue-600/25 dark:border-blue-400 dark:bg-blue-950/60 dark:text-blue-300'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
                   }`}
-                  style={{ backgroundColor: hex }}
-                />
-              ))}
+                >
+                  Iniciales ({initials})
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Color identificatorio del perfil
+              </label>
+              <div className="mt-2 flex flex-wrap gap-2.5">
+                {AVATAR_PALETTE.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => setAvatarColor(hex)}
+                    aria-label={`Seleccionar color ${hex}`}
+                    className={`h-8 w-8 rounded-full transition-transform ${
+                      avatarColor === hex
+                        ? 'scale-110 ring-2 ring-slate-900 ring-offset-2 dark:ring-white dark:ring-offset-slate-900'
+                        : 'opacity-80 hover:opacity-100'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
             </div>
           </div>
 

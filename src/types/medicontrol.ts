@@ -31,6 +31,7 @@ export interface PatientProfile {
   primaryDoctor: string;
   emergencyPhone: string;
   avatarColor: string;
+  avatarEmoji?: string;
   createdAt: string;
 }
 
@@ -87,6 +88,7 @@ export interface DoseLog {
 
 export type ClinicalRecordType =
   | 'Consulta Médica'
+  | 'Control Domiciliario'
   | 'Estudio / Laboratorio'
   | 'Diagnóstico'
   | 'Signos Vitales'
@@ -106,7 +108,11 @@ export interface ClinicalRecord {
     heartRate?: string;
     temperature?: string;
     glucose?: string;
+    oxygenSaturation?: string;
+    weight?: string;
+    height?: string;
   };
+  vaccines?: string;
   attachmentsNote?: string;
 }
 
@@ -127,6 +133,7 @@ export interface MedicalEvent {
   location: string;
   notes: string;
   completed: boolean;
+  alertDaysBefore?: number;
 }
 
 export interface MediControlStore {

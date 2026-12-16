@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BellRing,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -13,7 +14,12 @@ import {
   MedicalEvent,
   Medication,
 } from '../types/medicontrol';
-import { formatShortDate, generateId, getTodayISO } from '../utils/storage';
+import {
+  addDaysISO,
+  formatShortDate,
+  generateId,
+  getTodayISO,
+} from '../utils/storage';
 
 const EVENT_TYPES: CalendarEventType[] = [
   'Turno Médico',
@@ -94,6 +100,22 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     [medications, selectedISO]
   );
 
+  const selectedAlertEvents = useMemo(
+    () =>
+      events.filter((e) => {
+        if (
+          e.completed ||
+          typeof e.alertDaysBefore !== 'number' ||
+          e.alertDaysBefore <= 0
+        ) {
+          return false;
+        }
+        const alertStartISO = addDaysISO(e.dateISO, -e.alertDaysBefore);
+        return selectedISO >= alertStartISO && selectedISO < e.dateISO;
+      }),
+    [events, selectedISO]
+  );
+
   const prevMonth = () => setCursorDate(new Date(year, month - 1, 1));
   const nextMonth = () => setCursorDate(new Date(year, month + 1, 1));
   const goToday = () => {
@@ -158,6 +180,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             }
             const iso = cell.dateISO;
             const dayEvents = events.filter((e) => e.dateISO === iso);
+            const dayAlerts = events.filter(
+              (e) =>
+                !e.completed &&
+                typeof e.alertDaysBefore === 'number' &&
+                e.alertDaysBefore > 0 &&
+                addDaysISO(e.dateISO, -e.alertDaysBefore) === iso
+            );
             const dayExp = medications.filter((m) => m.expirationDate === iso);
             const isSelected = iso === selectedISO;
             const isToday = iso === todayISO;
@@ -176,7 +205,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 }`}
               >
                 <span>{cell.dayNum}</span>
-                {(dayEvents.length > 0 || dayExp.length > 0) && (
+                {(dayEvents.length > 0 || dayExp.length > 0 || dayAlerts.length > 0) && (
                   <span className="mt-1 flex items-center gap-1">
                     {dayEvents.length > 0 && (
                       <span
@@ -185,7 +214,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         }`}
                       />
                     )}
-                    {dayExp.length > 0 && (
+                    {(dayExp.length > 0 || dayAlerts.length > 0) && (
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
                           isSelected ? 'bg-amber-200' : 'bg-amber-500'
@@ -222,6 +251,38 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
 
         <div className="mt-5 space-y-4">
+          {selectedAlertEvents.map((evt) => {
+            const diffDays = Math.round(
+              (new Date(`${evt.dateISO}T00:00:00`).getTime() -
+                new Date(`${selectedISO}T00:00:00`).getTime()) /
+                (1000 * 60 * 60 * 24)
+            );
+            return (
+              <div
+                key={`alert-${evt.id}`}
+                className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-900/50 dark:bg-amber-950/30"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                    <BellRing className="h-4 w-4 shrink-0" />
+                    Alerta anticipada ({diffDays === 1 ? 'falta 1 día' : `faltan ${diffDays} días`})
+                  </div>
+                  <span className="font-mono text-[11px] font-semibold text-amber-700 tabular-nums dark:text-amber-400">
+                    {formatShortDate(evt.dateISO)}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
+                  {evt.title}
+                </p>
+                {evt.notes && (
+                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                    {evt.notes}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+
           {selectedExpiringMeds.map((med) => (
             <div
               key={med.id}
@@ -240,7 +301,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           ))}
 
-          {selectedEvents.length === 0 && selectedExpiringMeds.length === 0 ? (
+          {selectedEvents.length === 0 &&
+          selectedExpiringMeds.length === 0 &&
+          selectedAlertEvents.length === 0 ? (
             <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
               No hay turnos ni vencimientos registrados para esta fecha.
             </div>
@@ -250,11 +313,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 <div key={evt.id} className="py-3.5 first:pt-0 last:pb-0">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
                         <span className="font-mono font-semibold text-slate-700 tabular-nums dark:text-slate-300">
                           {evt.time}
-                        </span>{' '}
-                        · {evt.type}
+                        </span>
+                        <span>· {evt.type}</span>
+                        {typeof evt.alertDaysBefore === 'number' && evt.alertDaysBefore > 0 && (
+                          <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
+                            · <BellRing className="h-3 w-3" /> Alerta {evt.alertDaysBefore}d antes
+                          </span>
+                        )}
                       </p>
                       <h4
                         className={`mt-1 text-sm font-semibold ${
@@ -341,10 +409,12 @@ const EventModal: React.FC<EventModalProps> = ({
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState('');
   const [notes, setNotes] = useState('');
+  const [alertDaysBefore, setAlertDaysBefore] = useState('0');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+    const parsedAlert = Math.max(0, parseInt(alertDaysBefore, 10) || 0);
     onSave({
       id: generateId('evt'),
       profileId,
@@ -355,6 +425,7 @@ const EventModal: React.FC<EventModalProps> = ({
       location: location.trim(),
       notes: notes.trim(),
       completed: false,
+      alertDaysBefore: parsedAlert > 0 ? parsedAlert : undefined,
     });
   };
 
@@ -455,8 +526,24 @@ const EventModal: React.FC<EventModalProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Ayuno 8 horas, llevar último análisis..."
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Alerta anticipada
+            </label>
+            <select
+              value={alertDaysBefore}
+              onChange={(e) => setAlertDaysBefore(e.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+            >
+              <option value="0">Sin alerta previa</option>
+              <option value="1">1 día antes</option>
+              <option value="3">3 días antes</option>
+              <option value="7">7 días antes</option>
+            </select>
           </div>
 
           <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">

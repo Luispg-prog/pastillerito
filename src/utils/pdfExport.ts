@@ -8,12 +8,19 @@ import {
 } from '../types/medicontrol';
 import { calculateAgeLabel, formatShortDate } from './storage';
 
-export function exportClinicalReportPDF(
+export interface GeneratedClinicalPDF {
+  doc: jsPDF;
+  fileName: string;
+  blob: Blob;
+  file: File;
+}
+
+export function buildClinicalReportPDF(
   profile: PatientProfile,
   medications: Medication[],
   treatments: Treatment[],
   records: ClinicalRecord[]
-): void {
+): GeneratedClinicalPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
@@ -155,11 +162,21 @@ export function exportClinicalReportPDF(
                   r.vitals.heartRate ? `FC: ${r.vitals.heartRate}` : '',
                   r.vitals.temperature ? `T°: ${r.vitals.temperature}` : '',
                   r.vitals.glucose ? `Gluc: ${r.vitals.glucose}` : '',
+                  r.vitals.oxygenSaturation ? `SatO2: ${r.vitals.oxygenSaturation}` : '',
+                  r.vitals.weight ? `Peso: ${r.vitals.weight}` : '',
+                  r.vitals.height ? `Talla: ${r.vitals.height}` : '',
                 ]
                   .filter(Boolean)
                   .join(' · ')
               : '';
-            const detail = vitalsLine ? `${r.title}\n${r.summary}\n[${vitalsLine}]` : `${r.title}\n${r.summary}`;
+            const extraLines = [
+              vitalsLine ? `[${vitalsLine}]` : '',
+              r.vaccines ? `Vacunas: ${r.vaccines}` : '',
+            ].filter(Boolean);
+            const detail =
+              extraLines.length > 0
+                ? `${r.title}\n${r.summary}\n${extraLines.join('\n')}`
+                : `${r.title}\n${r.summary}`;
             return [formatShortDate(r.dateISO), r.type, detail, r.doctorOrCenter || '—'];
           })
         : [['—', '—', 'Sin entradas clínicas registradas', '—']],
@@ -179,5 +196,62 @@ export function exportClinicalReportPDF(
     .toLowerCase()
     .replace(/[^a-z0-9]+/gi, '_')
     .replace(/^_|_$/g, '');
-  doc.save(`Pastillerito_${safeFileName}_HistoriaClinica.pdf`);
+  const fileName = `Pastillerito_${safeFileName || 'paciente'}_HistoriaClinica.pdf`;
+  const blob = doc.output('blob');
+  const file = new File([blob], fileName, { type: 'application/pdf' });
+
+  return { doc, fileName, blob, file };
+}
+
+export function exportClinicalReportPDF(
+  profile: PatientProfile,
+  medications: Medication[],
+  treatments: Treatment[],
+  records: ClinicalRecord[]
+): string {
+  const { doc, fileName } = buildClinicalReportPDF(
+    profile,
+    medications,
+    treatments,
+    records
+  );
+  doc.save(fileName);
+  return fileName;
+}
+
+export function buildClinicalEmailSummary(
+  profile: PatientProfile,
+  medications: Medication[],
+  treatments: Treatment[],
+  records: ClinicalRecord[]
+): { subject: string; body: string } {
+  const activeTreatments = treatments.filter((t) => t.active);
+  const recentRecords = [...records]
+    .sort((a, b) => b.dateISO.localeCompare(a.dateISO))
+    .slice(0, 3);
+
+  const lines: string[] = [
+    `Hola,`,
+    ``,
+    `Adjunto la ficha clínica en PDF de ${profile.name} (${calculateAgeLabel(profile.birthDate)}, Grupo ${profile.bloodType}).`,
+    ``,
+    `• Alergias: ${profile.allergies || 'Ninguna registrada'}`,
+    `• Antecedentes: ${profile.conditions || 'Sin registros'}`,
+    `• Tratamientos activos: ${activeTreatments.length}`,
+    `• Medicamentos en stock: ${medications.length}`,
+  ];
+
+  if (recentRecords.length > 0) {
+    lines.push('', 'Últimos registros en historia clínica:');
+    recentRecords.forEach((r) => {
+      lines.push(`- ${formatShortDate(r.dateISO)} [${r.type}]: ${r.title}`);
+    });
+  }
+
+  lines.push('', 'Enviado desde Pastillerito.');
+
+  return {
+    subject: `Ficha Clínica PDF — ${profile.name}`,
+    body: lines.join('\n'),
+  };
 }

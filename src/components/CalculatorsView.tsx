@@ -18,8 +18,13 @@ interface CalculatorsViewProps {
   profile: PatientProfile;
   medications: Medication[];
   treatments: Treatment[];
-  onSaveToStock: (medicationId: string, quantity: number) => void;
-  onAddMedication: (med: Medication) => void;
+  onSaveToStock: (medicationId: string, quantity: number, coverageDays: number) => void;
+  onSaveAllToStock: (
+    existingItems: Array<{ medicationId: string; quantity: number }>,
+    newMedications: Medication[],
+    coverageDays: number
+  ) => void;
+  onAddMedication: (med: Medication, coverageDays?: number) => void;
 }
 
 interface CustomDayMed {
@@ -28,6 +33,7 @@ interface CustomDayMed {
   mg: string;
   dailyAmount: string;
   unitLabel: string;
+  included: boolean;
 }
 
 type CalcTab = 'stock' | 'pordias' | 'pediatrica' | 'antropometria' | 'renal';
@@ -42,6 +48,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
   medications,
   treatments,
   onSaveToStock,
+  onSaveAllToStock,
   onAddMedication,
 }) => {
   const [activeTab, setActiveTab] = useState<CalcTab>('stock');
@@ -56,12 +63,14 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
   const [newCustomDaily, setNewCustomDaily] = useState('1');
   const [newCustomUnit, setNewCustomUnit] = useState('cáps.');
   const [savedMedIds, setSavedMedIds] = useState<Record<string, boolean>>({});
+  const [justSavedAll, setJustSavedAll] = useState(false);
 
   // Reset overrides when switching patient profile
   useEffect(() => {
     setDailyOverrides({});
     setExcludedMedIds({});
     setSavedMedIds({});
+    setJustSavedAll(false);
   }, [profile.id]);
 
   const parsedDays = Math.max(0, parseInt(daysInput, 10) || 0);
@@ -122,10 +131,12 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
 
   const customDayRows = useMemo(() => {
     return customDayMeds.map((item) => {
+      const isIncluded = item.included !== false;
       const dailyValue = Math.max(0, parseFloat(item.dailyAmount) || 0);
-      const neededForDays = dailyValue * parsedDays;
+      const neededForDays = isIncluded ? dailyValue * parsedDays : 0;
       return {
         ...item,
+        isIncluded,
         dailyValue,
         neededForDays,
       };
@@ -149,7 +160,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
     }
 
     for (const custom of customDayRows) {
-      if (custom.dailyValue > 0) {
+      if (custom.isIncluded && custom.dailyValue > 0) {
         activeItemsCount += 1;
         const unit = custom.unitLabel || 'comp.';
         totalsByUnit.set(unit, (totalsByUnit.get(unit) || 0) + custom.neededForDays);
@@ -192,6 +203,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
         mg: newCustomMg.trim(),
         dailyAmount: newCustomDaily || '1',
         unitLabel: newCustomUnit.trim() || 'cáps.',
+        included: true,
       },
     ]);
     setNewCustomName('');
@@ -210,17 +222,20 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
     }, 2000);
   };
 
-  const handleSaveCustomMedToStock = (custom: CustomDayMed & { neededForDays: number }) => {
-    if (custom.neededForDays <= 0) return;
+  const buildCustomMedication = (
+    custom: CustomDayMed & { neededForDays: number }
+  ): Medication => {
     const nextYear = new Date();
     nextYear.setFullYear(nextYear.getFullYear() + 1);
-    const newMed: Medication = {
+    return {
       id: generateId('med'),
       profileId: profile.id,
       name: custom.name,
       activeIngredient: '',
       concentration: custom.mg,
-      form: custom.unitLabel.toLowerCase().includes('comp') ? 'Comprimidos' : 'Cápsulas',
+      form: custom.unitLabel.toLowerCase().includes('comp')
+        ? 'Comprimidos'
+        : 'Cápsulas',
       unitLabel: custom.unitLabel || 'cáps.',
       stock: Number(custom.neededForDays.toFixed(2)),
       minStock: 5,
@@ -231,8 +246,77 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
       notes: '',
       updatedAt: new Date().toISOString(),
     };
-    onAddMedication(newMed);
+  };
+
+  const handleSaveCustomMedToStock = (
+    custom: CustomDayMed & { neededForDays: number }
+  ) => {
+    if (custom.neededForDays <= 0) return;
+    const newMed = buildCustomMedication(custom);
+    onAddMedication(newMed, parsedDays);
     setCustomDayMeds((prev) => prev.filter((m) => m.id !== custom.id));
+  };
+
+  const totalRowsCount = dayRows.length + customDayRows.length;
+  const checkedRowsCount =
+    dayRows.filter((r) => r.isIncluded).length +
+    customDayRows.filter((c) => c.isIncluded).length;
+  const allChecked = totalRowsCount > 0 && checkedRowsCount === totalRowsCount;
+
+  const handleToggleAll = () => {
+    if (allChecked) {
+      const nextExcluded: Record<string, boolean> = {};
+      dayRows.forEach((r) => {
+        nextExcluded[r.med.id] = true;
+      });
+      setExcludedMedIds(nextExcluded);
+      setCustomDayMeds((prev) => prev.map((m) => ({ ...m, included: false })));
+      return;
+    }
+
+    const nextExcluded: Record<string, boolean> = {};
+    const nextOverrides: Record<string, string> = { ...dailyOverrides };
+    dayRows.forEach((r) => {
+      nextExcluded[r.med.id] = false;
+      if (r.dailyValue === 0) {
+        nextOverrides[r.med.id] = '1';
+      }
+    });
+    setExcludedMedIds(nextExcluded);
+    setDailyOverrides(nextOverrides);
+    setCustomDayMeds((prev) =>
+      prev.map((m) => ({
+        ...m,
+        included: true,
+        dailyAmount: (parseFloat(m.dailyAmount) || 0) > 0 ? m.dailyAmount : '1',
+      }))
+    );
+  };
+
+  const savableExistingRows = dayRows.filter(
+    (r) => r.isIncluded && r.neededForDays > 0
+  );
+  const savableCustomRows = customDayRows.filter(
+    (c) => c.isIncluded && c.neededForDays > 0
+  );
+  const totalSavableCount = savableExistingRows.length + savableCustomRows.length;
+
+  const handleSaveAll = () => {
+    if (totalSavableCount === 0) return;
+    const existingItems = savableExistingRows.map((r) => ({
+      medicationId: r.med.id,
+      quantity: r.neededForDays,
+    }));
+    const newMeds = savableCustomRows.map(buildCustomMedication);
+    onSaveAllToStock(existingItems, newMeds, parsedDays);
+
+    existingItems.forEach((item) => markSavedFeedback(item.medicationId));
+    if (savableCustomRows.length > 0) {
+      const savedIds = new Set(savableCustomRows.map((c) => c.id));
+      setCustomDayMeds((prev) => prev.filter((m) => !savedIds.has(m.id)));
+    }
+    setJustSavedAll(true);
+    window.setTimeout(() => setJustSavedAll(false), 2200);
   };
 
   // 1. Stock coverage calculator
@@ -395,7 +479,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                       step="1"
                       value={daysInput}
                       onChange={(e) => setDaysInput(e.target.value)}
-                      className="w-36 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-base font-bold text-slate-900 tabular-nums focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                      className="w-36 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-base font-bold text-slate-900 tabular-nums focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                     />
                     <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
                       días {parsedDays > 0 ? `(hasta el ${targetDateLabel})` : ''}
@@ -481,9 +565,14 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
           {/* Per-remedy breakdown */}
           <div className="rounded-2xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Detalle por remedio ({parsedDays} {parsedDays === 1 ? 'día' : 'días'})
-              </h3>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Detalle por remedio ({parsedDays} {parsedDays === 1 ? 'día' : 'días'})
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Al guardar al stock se agenda automáticamente en el almanaque el retiro de medicación con alerta 3 días antes.
+                </p>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 {(Object.keys(dailyOverrides).length > 0 ||
                   Object.keys(excludedMedIds).length > 0) && (
@@ -499,6 +588,29 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                     Restaurar
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  disabled={totalSavableCount === 0}
+                  onClick={handleSaveAll}
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                    justSavedAll
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-blue-600 text-white hover:bg-blue-700'
+                  }`}
+                >
+                  {justSavedAll ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      Todos guardados
+                    </>
+                  ) : (
+                    <>
+                      <Save className="h-3.5 w-3.5" />
+                      Guardar todos al stock ({totalSavableCount})
+                    </>
+                  )}
+                </button>
               </div>
             </div>
 
@@ -507,7 +619,27 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                 No hay remedios en el botiquín de {profile.name}. Podés agregar uno abajo para calcular y guardarlo al stock.
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/60 px-6 py-2.5 dark:border-slate-800 dark:bg-slate-950/40">
+                  <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={allChecked}
+                      onChange={handleToggleAll}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>
+                      {allChecked
+                        ? 'Destildar todos los medicamentos'
+                        : 'Tildar todos los medicamentos'}
+                    </span>
+                    <span className="font-mono text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                      ({checkedRowsCount}/{totalRowsCount})
+                    </span>
+                  </label>
+                </div>
+
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {dayRows.map((row) => {
                   const justSaved = !!savedMedIds[row.med.id];
                   return (
@@ -576,7 +708,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                                 }));
                               }
                             }}
-                            className="w-16 rounded-xl border border-slate-200 bg-slate-50/70 px-2 py-1.5 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                            className="w-16 rounded-xl border border-slate-200 bg-slate-50/70 px-2 py-1.5 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                           />
                         </div>
 
@@ -588,7 +720,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                           type="button"
                           disabled={row.neededForDays <= 0}
                           onClick={() => {
-                            onSaveToStock(row.med.id, row.neededForDays);
+                            onSaveToStock(row.med.id, row.neededForDays, parsedDays);
                             markSavedFeedback(row.med.id);
                           }}
                           className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
@@ -617,17 +749,44 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                 {customDayRows.map((custom) => (
                   <div
                     key={custom.id}
-                    className="flex flex-col gap-3 bg-slate-50/40 px-6 py-4 dark:bg-slate-800/20 md:flex-row md:items-center md:justify-between"
+                    className={`flex flex-col gap-3 bg-slate-50/40 px-6 py-4 transition-opacity dark:bg-slate-800/20 md:flex-row md:items-center md:justify-between ${
+                      !custom.isIncluded ? 'opacity-55' : ''
+                    }`}
                   >
-                    <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {custom.name}
-                      </span>
-                      {custom.mg && (
-                        <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">
-                          {custom.mg}
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={custom.isIncluded}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setCustomDayMeds((prev) =>
+                            prev.map((m) =>
+                              m.id === custom.id
+                                ? {
+                                    ...m,
+                                    included: checked,
+                                    dailyAmount:
+                                      checked && (parseFloat(m.dailyAmount) || 0) <= 0
+                                        ? '1'
+                                        : m.dailyAmount,
+                                  }
+                                : m
+                            )
+                          );
+                        }}
+                        aria-label={`Incluir ${custom.name}`}
+                        className="h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                        <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                          {custom.name}
                         </span>
-                      )}
+                        {custom.mg && (
+                          <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">
+                            {custom.mg}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-3 md:justify-end">
@@ -683,6 +842,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                     </div>
                   </div>
                 ))}
+                </div>
               </div>
             )}
 
@@ -756,7 +916,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                 <select
                   value={selectedMedId}
                   onChange={(e) => setSelectedMedId(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                 >
                   <option value="">Entrada manual personalizada</option>
                   {medications.map((m) => (
@@ -778,7 +938,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                     step="0.5"
                     value={stockUnits}
                     onChange={(e) => setStockUnits(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                   />
                 </div>
                 <div>
@@ -790,7 +950,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                     min="1"
                     value={unitsPerBox}
                     onChange={(e) => setUnitsPerBox(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                   />
                 </div>
                 <div>
@@ -803,7 +963,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                     step="0.25"
                     value={dosePerIntake}
                     onChange={(e) => setDosePerIntake(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                   />
                 </div>
                 <div>
@@ -816,7 +976,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                     step="0.5"
                     value={intakesPerDay}
                     onChange={(e) => setIntakesPerDay(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -875,7 +1035,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                   min="1"
                   value={pedWeight}
                   onChange={(e) => setPedWeight(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                 />
               </div>
 
@@ -889,7 +1049,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                   min="0.1"
                   value={mgPerKgDay}
                   onChange={(e) => setMgPerKgDay(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                 />
               </div>
 
@@ -900,7 +1060,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                 <select
                   value={divDoses}
                   onChange={(e) => setDivDoses(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                 >
                   <option value="1">1 toma / día (cada 24 h)</option>
                   <option value="2">2 tomas / día (cada 12 h)</option>
@@ -919,7 +1079,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                     min="1"
                     value={concMg}
                     onChange={(e) => setConcMg(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                   />
                 </div>
                 <div>
@@ -931,7 +1091,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                     min="1"
                     value={concMl}
                     onChange={(e) => setConcMl(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -989,7 +1149,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                   min="1"
                   value={anthroWeight}
                   onChange={(e) => setAnthroWeight(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                 />
               </div>
               <div>
@@ -1002,7 +1162,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                   min="30"
                   value={anthroHeight}
                   onChange={(e) => setAnthroHeight(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -1051,7 +1211,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                   min="1"
                   value={renalAge}
                   onChange={(e) => setRenalAge(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                 />
               </div>
               <div>
@@ -1064,7 +1224,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                   min="1"
                   value={renalWeight}
                   onChange={(e) => setRenalWeight(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                 />
               </div>
               <div>
@@ -1077,7 +1237,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                   min="0.1"
                   value={creatinine}
                   onChange={(e) => setCreatinine(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                 />
               </div>
               <div>
@@ -1087,7 +1247,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
                 <select
                   value={sex}
                   onChange={(e) => setSex(e.target.value as 'F' | 'M')}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                 >
                   <option value="F">Femenino (× 0.85)</option>
                   <option value="M">Masculino (× 1.00)</option>
