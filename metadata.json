@@ -1,0 +1,6 @@
+{
+  "name": "MediControl",
+  "description": "Aplicación Android y PWA offline multi-perfil para control de stock de medicamentos, tomas, calculadoras, tratamientos, historias clínicas, almanaque médico y respaldo JSON.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
