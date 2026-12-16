@@ -1,5 +1,11 @@
 import { createInitialStore } from '../data/seedData';
-import { MediControlStore, Medication, Treatment } from '../types/medicontrol';
+import {
+  EmergencyContact,
+  MediControlStore,
+  Medication,
+  PatientProfile,
+  Treatment,
+} from '../types/medicontrol';
 
 const STORE_KEY = 'medicontrol_store_v1';
 const THEME_KEY = 'medicontrol_theme_v1';
@@ -150,6 +156,28 @@ export function estimateCoverageDays(med: Medication, treatments: Treatment[]): 
   );
   if (dailyConsumption <= 0) return null;
   return Math.floor(med.stock / dailyConsumption);
+}
+
+export function getEmergencyContacts(profile: PatientProfile): EmergencyContact[] {
+  if (Array.isArray(profile.emergencyContacts) && profile.emergencyContacts.length > 0) {
+    return profile.emergencyContacts
+      .map((c) => ({
+        id: c.id || generateId('emg'),
+        label: c.label?.trim() || undefined,
+        phone: c.phone.trim(),
+      }))
+      .filter((c) => Boolean(c.phone));
+  }
+  if (profile.emergencyPhone?.trim()) {
+    return [
+      {
+        id: 'emg-primary',
+        label: 'Principal',
+        phone: profile.emergencyPhone.trim(),
+      },
+    ];
+  }
+  return [];
 }
 
 export function generateId(prefix: string): string {

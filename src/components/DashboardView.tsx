@@ -28,6 +28,7 @@ import {
   daysUntilDate,
   estimateCoverageDays,
   formatShortDate,
+  getEmergencyContacts,
   getTodayISO,
 } from '../utils/storage';
 
@@ -560,19 +561,47 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             </div>
 
-            <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-slate-100 pt-5 text-xs dark:border-slate-800">
-              <div>
-                <dt className="text-slate-500 dark:text-slate-400">Peso / Talla</dt>
-                <dd className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-                  {profile.weightKg} kg · {profile.heightCm} cm
-                </dd>
-              </div>
-              <div>
-                <dt className="text-slate-500 dark:text-slate-400">Emergencias</dt>
-                <dd className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100 truncate">
-                  {profile.emergencyPhone || 'No cargado'}
-                </dd>
-              </div>
+            {(() => {
+              const contacts = getEmergencyContacts(profile);
+              return (
+                <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-slate-100 pt-5 text-xs dark:border-slate-800">
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">Peso / Talla</dt>
+                    <dd className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                      {profile.weightKg} kg · {profile.heightCm} cm
+                    </dd>
+                  </div>
+                  <div className={contacts.length > 1 ? 'col-span-2' : ''}>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      {contacts.length > 1 ? 'Contactos de emergencia' : 'Emergencias'}
+                    </dt>
+                    {contacts.length === 0 ? (
+                      <dd className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                        No cargado
+                      </dd>
+                    ) : (
+                      <dd className="mt-1 space-y-1">
+                        {contacts.map((c) => (
+                          <div
+                            key={c.id}
+                            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5"
+                          >
+                            {c.label && contacts.length > 1 && (
+                              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                                {c.label}
+                              </span>
+                            )}
+                            <a
+                              href={`tel:${c.phone.replace(/[^\d+]/g, '')}`}
+                              className="font-mono text-sm font-semibold text-slate-900 tabular-nums hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+                            >
+                              {c.phone}
+                            </a>
+                          </div>
+                        ))}
+                      </dd>
+                    )}
+                  </div>
               <div className="col-span-2">
                 <dt className="text-slate-500 dark:text-slate-400">Alergias</dt>
                 <dd className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
@@ -593,6 +622,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </dd>
               </div>
             </dl>
+              );
+            })()}
 
             <div className="mt-6 flex flex-wrap gap-2.5 border-t border-slate-100 pt-5 dark:border-slate-800">
               <button

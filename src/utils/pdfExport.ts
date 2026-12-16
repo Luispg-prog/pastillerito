@@ -6,7 +6,7 @@ import {
   PatientProfile,
   Treatment,
 } from '../types/medicontrol';
-import { calculateAgeLabel, formatShortDate } from './storage';
+import { calculateAgeLabel, formatShortDate, getEmergencyContacts } from './storage';
 
 export interface GeneratedClinicalPDF {
   doc: jsPDF;
@@ -67,11 +67,21 @@ export function buildClinicalReportPDF(
   y += 5.5;
   doc.text(`Antecedentes / Condiciones: ${profile.conditions || 'Sin registros'}`, 14, y);
   y += 5.5;
-  doc.text(
-    `Médico de cabecera: ${profile.primaryDoctor || 'No especificado'}  ·  Emergencias: ${profile.emergencyPhone || 'No especificado'}`,
-    14,
-    y
-  );
+  const contacts = getEmergencyContacts(profile);
+  const emergencyText =
+    contacts.length > 0
+      ? contacts
+          .map((c) =>
+            c.label && contacts.length > 1 ? `${c.label}: ${c.phone}` : c.phone
+          )
+          .join(' / ')
+      : 'No especificado';
+  const doctorEmergencyLines = doc.splitTextToSize(
+    `Médico de cabecera: ${profile.primaryDoctor || 'No especificado'}  ·  Emergencias: ${emergencyText}`,
+    pageWidth - 28
+  ) as string[];
+  doc.text(doctorEmergencyLines, 14, y);
+  y += (doctorEmergencyLines.length - 1) * 4.5;
 
   // Active treatments table
   y += 10;
@@ -230,6 +240,14 @@ export function buildClinicalEmailSummary(
     .sort((a, b) => b.dateISO.localeCompare(a.dateISO))
     .slice(0, 3);
 
+  const contacts = getEmergencyContacts(profile);
+  const emergencySummary =
+    contacts.length > 0
+      ? contacts
+          .map((c) => (c.label ? `${c.label}: ${c.phone}` : c.phone))
+          .join(' · ')
+      : 'No especificado';
+
   const lines: string[] = [
     `Hola,`,
     ``,
@@ -237,6 +255,7 @@ export function buildClinicalEmailSummary(
     ``,
     `• Alergias: ${profile.allergies || 'Ninguna registrada'}`,
     `• Antecedentes: ${profile.conditions || 'Sin registros'}`,
+    `• Emergencias: ${emergencySummary}`,
     `• Tratamientos activos: ${activeTreatments.length}`,
     `• Medicamentos en stock: ${medications.length}`,
   ];

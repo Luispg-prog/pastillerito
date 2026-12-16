@@ -20,18 +20,33 @@ interface DosesViewProps {
     treatmentId?: string,
     notes?: string
   ) => void;
+  onLogCustomDose: (
+    medicationName: string,
+    doseAmount: number,
+    unitLabel: string,
+    scheduledTime: string,
+    notes?: string
+  ) => void;
   onDeleteDoseLog: (id: string) => void;
 }
+
+const CUSTOM_UNITS = ['comp.', 'cáps.', 'ml', 'gotas', 'sobres', 'puff', 'u.'];
 
 export const DosesView: React.FC<DosesViewProps> = ({
   medications,
   treatments,
   doseLogs,
   onLogDose,
+  onLogCustomDose,
   onDeleteDoseLog,
 }) => {
   const todayISO = getTodayISO();
+  const [entryMode, setEntryMode] = useState<'stock' | 'custom'>(
+    medications.length > 0 ? 'stock' : 'custom'
+  );
   const [selectedMedId, setSelectedMedId] = useState(medications[0]?.id ?? '');
+  const [customMedName, setCustomMedName] = useState('');
+  const [customUnit, setCustomUnit] = useState('comp.');
   const [customAmount, setCustomAmount] = useState('1');
   const [customTime, setCustomTime] = useState(() => {
     const now = new Date();
@@ -41,7 +56,10 @@ export const DosesView: React.FC<DosesViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<'todas' | DoseStatus>('todas');
 
   React.useEffect(() => {
-    if (!medications.some((m) => m.id === selectedMedId)) {
+    if (medications.length === 0) {
+      setSelectedMedId('');
+      setEntryMode('custom');
+    } else if (!medications.some((m) => m.id === selectedMedId)) {
       setSelectedMedId(medications[0]?.id ?? '');
     }
   }, [medications, selectedMedId]);
@@ -77,13 +95,31 @@ export const DosesView: React.FC<DosesViewProps> = ({
 
   const handleQuickLog = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedMedId) return;
     const amt = Math.max(0.25, parseFloat(customAmount) || 1);
+    if (entryMode === 'custom') {
+      if (!customMedName.trim()) return;
+      onLogCustomDose(
+        customMedName.trim(),
+        amt,
+        customUnit,
+        customTime,
+        customNotes.trim()
+      );
+      setCustomMedName('');
+      setCustomNotes('');
+      return;
+    }
+
+    if (!selectedMedId) return;
     onLogDose(selectedMedId, amt, customTime, 'tomada', undefined, customNotes.trim());
     setCustomNotes('');
   };
 
   const selectedMed = medications.find((m) => m.id === selectedMedId);
+  const canSubmitQuickLog =
+    entryMode === 'custom'
+      ? customMedName.trim().length > 0
+      : Boolean(selectedMedId && medications.length > 0);
 
   return (
     <div className="space-y-8">
@@ -228,41 +264,126 @@ export const DosesView: React.FC<DosesViewProps> = ({
 
           <form onSubmit={handleQuickLog} className="mt-5 space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Medicamento
-              </label>
-              <select
-                value={selectedMedId}
-                onChange={(e) => setSelectedMedId(e.target.value)}
-                disabled={medications.length === 0}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              >
-                {medications.length === 0 ? (
-                  <option value="">Sin medicamentos en stock</option>
-                ) : (
-                  medications.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.concentration}) — {m.stock} {m.unitLabel}
-                    </option>
-                  ))
-                )}
-              </select>
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Origen del medicamento
+                </label>
+                <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80">
+                  <button
+                    type="button"
+                    disabled={medications.length === 0}
+                    onClick={() => setEntryMode('stock')}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                      entryMode === 'stock'
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    Del stock
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEntryMode('custom')}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      entryMode === 'custom'
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    Otro (sin stock)
+                  </button>
+                </div>
+              </div>
+
+              {entryMode === 'stock' ? (
+                <select
+                  value={selectedMedId}
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setEntryMode('custom');
+                    } else {
+                      setSelectedMedId(e.target.value);
+                    }
+                  }}
+                  disabled={medications.length === 0}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                >
+                  {medications.length === 0 ? (
+                    <option value="">Sin medicamentos en stock</option>
+                  ) : (
+                    <>
+                      {medications.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.concentration}) — {m.stock} {m.unitLabel}
+                        </option>
+                      ))}
+                      <option value="__custom__">
+                        + Otro medicamento (no está en stock)
+                      </option>
+                    </>
+                  )}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  required
+                  value={customMedName}
+                  onChange={(e) => setCustomMedName(e.target.value)}
+                  placeholder="Ej. Paracetamol 500 mg, Ibuprofeno..."
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                />
+              )}
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className={`grid gap-4 ${entryMode === 'custom' ? 'grid-cols-3' : 'grid-cols-2'}`}>
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Cantidad ({selectedMed?.unitLabel ?? 'u.'})
+                  Cantidad ({entryMode === 'custom' ? customUnit : selectedMed?.unitLabel ?? 'u.'})
                 </label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="any"
                   min="0.25"
                   value={customAmount}
                   onChange={(e) => setCustomAmount(e.target.value)}
+                  placeholder={
+                    (entryMode === 'custom' ? customUnit : selectedMed?.unitLabel) === 'ml'
+                      ? 'Ej. 5'
+                      : (entryMode === 'custom' ? customUnit : selectedMed?.unitLabel) === 'gotas'
+                        ? 'Ej. 10'
+                        : 'Ej. 1 o 0.5'
+                  }
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
                 />
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  {(entryMode === 'custom' ? customUnit : selectedMed?.unitLabel) === 'ml'
+                    ? 'Ej: 5, 2.5 o 10'
+                    : (entryMode === 'custom' ? customUnit : selectedMed?.unitLabel) === 'gotas'
+                      ? 'Ej: 10, 15 o 20'
+                      : (entryMode === 'custom' ? customUnit : selectedMed?.unitLabel) === 'puff'
+                        ? 'Ej: 1 o 2'
+                        : 'Ej: 1 (entero), 0.5 (medio) o 0.25'}
+                </p>
               </div>
+
+              {entryMode === 'custom' && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Unidad
+                  </label>
+                  <select
+                    value={customUnit}
+                    onChange={(e) => setCustomUnit(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  >
+                    {CUSTOM_UNITS.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -292,11 +413,13 @@ export const DosesView: React.FC<DosesViewProps> = ({
 
             <button
               type="submit"
-              disabled={medications.length === 0}
+              disabled={!canSubmitQuickLog}
               className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-40 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
               <Plus className="h-4 w-4" />
-              Registrar toma y descontar stock
+              {entryMode === 'custom'
+                ? 'Registrar toma libre'
+                : 'Registrar toma y descontar stock'}
             </button>
           </form>
         </section>
@@ -355,6 +478,11 @@ export const DosesView: React.FC<DosesViewProps> = ({
                     <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
                       {log.doseAmount} {log.unitLabel}
                     </span>
+                    {!log.medicationId && (
+                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                        Fuera de stock
+                      </span>
+                    )}
                   </div>
                   {log.notes && (
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">

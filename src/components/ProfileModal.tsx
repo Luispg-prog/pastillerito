@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Trash2, X } from 'lucide-react';
-import { PatientProfile } from '../types/medicontrol';
-import { generateId } from '../utils/storage';
+import { Plus, Trash2, X } from 'lucide-react';
+import { EmergencyContact, PatientProfile } from '../types/medicontrol';
+import { generateId, getEmergencyContacts } from '../utils/storage';
 import {
   normalizeUserFaceId,
   ProfileAvatar,
@@ -45,7 +45,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [allergies, setAllergies] = useState(profile?.allergies ?? '');
   const [conditions, setConditions] = useState(profile?.conditions ?? '');
   const [primaryDoctor, setPrimaryDoctor] = useState(profile?.primaryDoctor ?? '');
-  const [emergencyPhone, setEmergencyPhone] = useState(profile?.emergencyPhone ?? '');
+  const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContact[]>(() => {
+    const existing = profile ? getEmergencyContacts(profile) : [];
+    return existing.length > 0
+      ? existing
+      : [{ id: generateId('emg'), label: 'Principal', phone: '' }];
+  });
   const [avatarColor, setAvatarColor] = useState(profile?.avatarColor ?? AVATAR_PALETTE[0]);
   const [avatarEmoji, setAvatarEmoji] = useState(
     profile ? normalizeUserFaceId(profile.avatarEmoji) : USER_FACE_OPTIONS[0].id
@@ -61,9 +66,43 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       .join('')
       .toUpperCase() || 'PA';
 
+  const handleAddContactRow = () => {
+    setEmergencyContacts((prev) => [
+      ...prev,
+      { id: generateId('emg'), label: '', phone: '' },
+    ]);
+  };
+
+  const handleUpdateContact = (
+    id: string,
+    field: 'label' | 'phone',
+    value: string
+  ) => {
+    setEmergencyContacts((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, [field]: value } : c))
+    );
+  };
+
+  const handleRemoveContact = (id: string) => {
+    setEmergencyContacts((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      return next.length > 0
+        ? next
+        : [{ id: generateId('emg'), label: '', phone: '' }];
+    });
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    const cleanedContacts = emergencyContacts
+      .map((c) => ({
+        id: c.id || generateId('emg'),
+        label: c.label?.trim() || undefined,
+        phone: c.phone.trim(),
+      }))
+      .filter((c) => Boolean(c.phone));
+
     onSave({
       id: profile?.id ?? generateId('prof'),
       name: name.trim(),
@@ -75,7 +114,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       allergies: allergies.trim(),
       conditions: conditions.trim(),
       primaryDoctor: primaryDoctor.trim(),
-      emergencyPhone: emergencyPhone.trim(),
+      emergencyPhone: cleanedContacts[0]?.phone ?? '',
+      emergencyContacts: cleanedContacts,
       avatarColor,
       avatarEmoji: avatarEmoji || undefined,
       createdAt: profile?.createdAt ?? new Date().toISOString(),
@@ -219,31 +259,66 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Médico de cabecera
-              </label>
-              <input
-                type="text"
-                value={primaryDoctor}
-                onChange={(e) => setPrimaryDoctor(e.target.value)}
-                placeholder="Dr./Dra. y especialidad"
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              />
-            </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Médico de cabecera
+            </label>
+            <input
+              type="text"
+              value={primaryDoctor}
+              onChange={(e) => setPrimaryDoctor(e.target.value)}
+              placeholder="Dr./Dra. y especialidad"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+            />
+          </div>
 
-            <div>
+          <div>
+            <div className="flex items-center justify-between gap-2">
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Teléfono de emergencias
+                Contactos de emergencia
               </label>
-              <input
-                type="text"
-                value={emergencyPhone}
-                onChange={(e) => setEmergencyPhone(e.target.value)}
-                placeholder="+54 11 ..."
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              />
+              <button
+                type="button"
+                onClick={handleAddContactRow}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-blue-600 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Agregar número
+              </button>
+            </div>
+            <div className="mt-1.5 space-y-2">
+              {emergencyContacts.map((contact, idx) => (
+                <div key={contact.id} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={contact.label ?? ''}
+                    onChange={(e) =>
+                      handleUpdateContact(contact.id, 'label', e.target.value)
+                    }
+                    placeholder={idx === 0 ? 'Familiar / Principal' : 'Ej. SAME, Hijo...'}
+                    className="w-36 shrink-0 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100 sm:w-44"
+                  />
+                  <input
+                    type="tel"
+                    value={contact.phone}
+                    onChange={(e) =>
+                      handleUpdateContact(contact.id, 'phone', e.target.value)
+                    }
+                    placeholder="+54 11 ..."
+                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                  />
+                  {(emergencyContacts.length > 1 || contact.phone || contact.label) && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveContact(contact.id)}
+                      aria-label="Quitar contacto de emergencia"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-400 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:hover:border-rose-900/50 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
 

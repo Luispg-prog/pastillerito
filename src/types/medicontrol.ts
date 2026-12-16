@@ -18,6 +18,12 @@ export type MedicationForm =
   | 'Crema / Tópico'
   | 'Sobres';
 
+export interface EmergencyContact {
+  id: string;
+  label?: string;
+  phone: string;
+}
+
 export interface PatientProfile {
   id: string;
   name: string;
@@ -30,6 +36,7 @@ export interface PatientProfile {
   conditions: string;
   primaryDoctor: string;
   emergencyPhone: string;
+  emergencyContacts?: EmergencyContact[];
   avatarColor: string;
   avatarEmoji?: string;
   createdAt: string;

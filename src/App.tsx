@@ -418,6 +418,39 @@ export default function App() {
     );
   };
 
+  const handleLogCustomDose = (
+    medicationName: string,
+    doseAmount: number,
+    unitLabel: string,
+    scheduledTime: string,
+    notes = ''
+  ) => {
+    const cleanName = medicationName.trim();
+    if (!cleanName) return;
+    const todayISO = getTodayISO();
+
+    const nextLog = {
+      id: generateId('dose'),
+      profileId: activeProfile.id,
+      medicationId: '',
+      medicationName: cleanName,
+      doseAmount,
+      unitLabel: unitLabel.trim() || 'u.',
+      scheduledTime,
+      loggedAt: new Date().toISOString(),
+      dateISO: todayISO,
+      status: 'tomada' as DoseStatus,
+      notes,
+    };
+
+    setStore((prev) => ({
+      ...prev,
+      doseLogs: [nextLog, ...prev.doseLogs],
+    }));
+
+    showToast(`Toma de ${cleanName} registrada (fuera de stock)`);
+  };
+
   const handleDeleteDoseLog = (id: string) => {
     setStore((prev) => ({
       ...prev,
@@ -693,6 +726,9 @@ export default function App() {
           <div className="flex justify-center">
             <PWAInstallButton />
           </div>
+          <p className="pt-1 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+            Realizado por <span className="text-slate-600 dark:text-slate-300">Luis Godoy</span>
+          </p>
         </div>
       </aside>
 
@@ -807,6 +843,7 @@ export default function App() {
               treatments={profileTreatments}
               doseLogs={profileDoses}
               onLogDose={handleLogDose}
+              onLogCustomDose={handleLogCustomDose}
               onDeleteDoseLog={handleDeleteDoseLog}
             />
           )}
@@ -978,6 +1015,13 @@ export default function App() {
               onResetToSeed={() => setStore(createInitialStore())}
             />
           )}
+
+          <footer className="mt-10 border-t border-slate-200/70 pt-5 text-center text-xs text-slate-400 dark:border-slate-800/70 dark:text-slate-500">
+            Pastillerito · Realizado por{' '}
+            <span className="font-semibold text-slate-600 dark:text-slate-300">
+              Luis Godoy
+            </span>
+          </footer>
         </main>
       </div>
 
@@ -1212,6 +1256,10 @@ export default function App() {
               </button>
               <PWAInstallButton compact />
             </div>
+
+            <p className="mt-4 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+              Realizado por <span className="text-slate-600 dark:text-slate-300">Luis Godoy</span>
+            </p>
           </div>
         </div>
       )}
