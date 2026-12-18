@@ -1,445 +1,600 @@
-import React, { useState } from 'react';
-import { Edit3, Pause, Play, Plus, Trash2, X } from 'lucide-react';
-import { Medication, Treatment } from '../types/medicontrol';
-import { formatShortDate, generateId, getTodayISO } from '../utils/storage';
+import React, {useState} from 'react';
+import {ClipboardList, Pill, Plus, Trash2, X} from 'lucide-react';
+import {Medication, Profile, Treatment, TreatmentStatus} from '../types';
+import {getTodayIsoDate} from '../utils/storage';
 
 interface TreatmentsViewProps {
-  profileId: string;
-  medications: Medication[];
+  profile: Profile;
   treatments: Treatment[];
-  onAddTreatment: (t: Treatment) => void;
-  onUpdateTreatment: (t: Treatment) => void;
+  medications: Medication[];
+  onSaveTreatment: (data: Omit<Treatment, 'id' | 'profileId'>, editId?: string) => void;
+  onUpdateStatus: (id: string, status: TreatmentStatus) => void;
   onDeleteTreatment: (id: string) => void;
+  onAddMedication: (med: Omit<Medication, 'id' | 'profileId' | 'updatedAt'>) => string;
 }
 
+const STATUS_LABELS: Record<TreatmentStatus, string> = {
+  activo: 'Activo',
+  pausado: 'En pausa',
+  completado: 'Completado',
+};
+
 export const TreatmentsView: React.FC<TreatmentsViewProps> = ({
-  profileId,
-  medications,
+  profile,
   treatments,
-  onAddTreatment,
-  onUpdateTreatment,
+  medications,
+  onSaveTreatment,
+  onUpdateStatus,
   onDeleteTreatment,
+  onAddMedication,
 }) => {
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<Treatment | null>(null);
+  const [showModal, setShowModal] = useState(false);
+  const [name, setName] = useState('');
+  const [condition, setCondition] = useState('');
+  const [prescriber, setPrescriber] = useState('');
+  const [startDate, setStartDate] = useState(getTodayIsoDate());
+  const [endDate, setEndDate] = useState('');
+  const [status, setStatus] = useState<TreatmentStatus>('activo');
+  const [selectedMedIds, setSelectedMedIds] = useState<string[]>([]);
+  const [instructions, setInstructions] = useState('');
 
-  const openNew = () => {
-    setEditing(null);
-    setModalOpen(true);
+  // Stock dropdown & inline new medication creator
+  const [dropdownMedValue, setDropdownMedValue] = useState('');
+  const [showNewMedForm, setShowNewMedForm] = useState(false);
+  const [newMedName, setNewMedName] = useState('');
+  const [newMedGeneric, setNewMedGeneric] = useState('');
+  const [newMedDosage, setNewMedDosage] = useState('');
+  const [newMedStock, setNewMedStock] = useState('30');
+  const [newMedUnit, setNewMedUnit] = useState('comp.');
+  const [newMedDosePerIntake, setNewMedDosePerIntake] = useState('1');
+  const [newMedTimes, setNewMedTimes] = useState('08:00, 20:00');
+  const [newMedError, setNewMedError] = useState('');
+
+  const resetNewMedForm = () => {
+    setNewMedName('');
+    setNewMedGeneric('');
+    setNewMedDosage('');
+    setNewMedStock('30');
+    setNewMedUnit('comp.');
+    setNewMedDosePerIntake('1');
+    setNewMedTimes('08:00, 20:00');
+    setNewMedError('');
   };
 
-  const openEdit = (t: Treatment) => {
-    setEditing(t);
-    setModalOpen(true);
+  const handleOpen = () => {
+    setName('');
+    setCondition('');
+    setPrescriber('');
+    setStartDate(getTodayIsoDate());
+    setEndDate('');
+    setStatus('activo');
+    setSelectedMedIds([]);
+    setInstructions('');
+    setDropdownMedValue('');
+    setShowNewMedForm(false);
+    resetNewMedForm();
+    setShowModal(true);
   };
 
-  const toggleActive = (t: Treatment) => {
-    onUpdateTreatment({ ...t, active: !t.active });
+  const handleDropdownSelect = (value: string) => {
+    if (!value) return;
+    if (value === '__new__') {
+      setDropdownMedValue('');
+      setShowNewMedForm(true);
+      setNewMedError('');
+      return;
+    }
+    setSelectedMedIds((prev) => (prev.includes(value) ? prev : [...prev, value]));
+    setDropdownMedValue('');
   };
+
+  const removeLinkedMed = (medId: string) => {
+    setSelectedMedIds((prev) => prev.filter((id) => id !== medId));
+  };
+
+  const handleCreateAndLinkMed = () => {
+    if (!newMedName.trim()) {
+      setNewMedError('Ingresa el nombre comercial del medicamento.');
+      return;
+    }
+    const times = newMedTimes
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const parsedStock = Math.max(0, Number(newMedStock) || 0);
+    const createdId = onAddMedication({
+      name: newMedName.trim(),
+      genericName: newMedGeneric.trim(),
+      presentation: 'Comprimidos',
+      dosage: newMedDosage.trim(),
+      stock: parsedStock,
+      minStock: Math.min(8, Math.max(2, Math.floor(parsedStock * 0.25))),
+      unit: newMedUnit.trim() || 'comp.',
+      dosePerIntake: Math.max(0.25, Number(newMedDosePerIntake) || 1),
+      scheduleTimes: times,
+      notes: '',
+    });
+
+    setSelectedMedIds((prev) => (prev.includes(createdId) ? prev : [...prev, createdId]));
+    setShowNewMedForm(false);
+    resetNewMedForm();
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    onSaveTreatment({
+      name: name.trim(),
+      condition: condition.trim(),
+      prescriber: prescriber.trim(),
+      startDate,
+      endDate,
+      status,
+      medicationIds: selectedMedIds,
+      instructions: instructions.trim(),
+    });
+    setShowModal(false);
+  };
+
+  const linkedMedicationsList = medications.filter((m) => selectedMedIds.includes(m.id));
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white px-6 py-4 dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Esquemas terapéuticos ({treatments.filter((t) => t.active).length} activos)
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Vinculá tus medicamentos a horarios diarios para calcular cobertura y registrar tomas con un toque.
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Tratamientos Médicos
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Esquemas terapéuticos e indicaciones vigentes para {profile.name}
           </p>
         </div>
 
         <button
           type="button"
-          onClick={openNew}
-          disabled={medications.length === 0}
-          className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-40 whitespace-nowrap shrink-0"
+          onClick={handleOpen}
+          className="inline-flex h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
         >
           <Plus className="h-4 w-4" />
           Nuevo tratamiento
         </button>
       </div>
 
-      {medications.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200/90 bg-white px-6 py-12 text-center dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Primero agregá al menos un medicamento en Stock
-          </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Los tratamientos se vinculan directamente con los fármacos del botiquín del paciente.
-          </p>
-        </div>
-      ) : treatments.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200/90 bg-white px-6 py-14 text-center dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Sin tratamientos configurados
-          </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Creá un esquema terapéutico con dosis, horarios y duración.
+      {treatments.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center dark:border-slate-800 dark:bg-slate-900">
+          <ClipboardList className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
+          <p className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Sin tratamientos registrados
           </p>
           <button
             type="button"
-            onClick={openNew}
-            className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+            onClick={handleOpen}
+            className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700"
           >
             <Plus className="h-4 w-4" />
-            Crear primer tratamiento
+            Crear tratamiento
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {treatments.map((t) => {
-            const med = medications.find((m) => m.id === t.medicationId);
-            const dailyTotal = t.doseAmount * t.scheduleTimes.length;
-            const daysCovered =
-              med && dailyTotal > 0 ? Math.floor(med.stock / dailyTotal) : null;
-
+        <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+          {treatments.map((trt) => {
+            const linkedMeds = medications.filter((m) => trt.medicationIds.includes(m.id));
             return (
-              <article
-                key={t.id}
-                className={`rounded-2xl border bg-white p-6 transition-colors dark:bg-slate-900 ${
-                  t.active
-                    ? 'border-slate-200/90 dark:border-slate-800'
-                    : 'border-slate-200/60 opacity-75 dark:border-slate-800/60'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                      {t.active ? 'Tratamiento activo' : 'En pausa'} ·{' '}
-                      {t.isChronic ? 'Uso continuo' : `Hasta ${formatShortDate(t.endDate)}`}
-                    </p>
+              <div key={trt.id} className="p-5">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                      <span
+                        className={`font-semibold ${
+                          trt.status === 'activo'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : trt.status === 'pausado'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {STATUS_LABELS[trt.status]}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums">
+                        {trt.startDate}
+                        {trt.endDate ? ` → ${trt.endDate}` : ''}
+                      </span>
+                      {trt.prescriber && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{trt.prescriber}</span>
+                        </>
+                      )}
+                    </div>
                     <h3 className="mt-1 text-base font-bold text-slate-900 dark:text-slate-100">
-                      {t.title}
+                      {trt.name}
                     </h3>
-                    <p className="mt-0.5 text-sm font-medium text-blue-700 dark:text-blue-400">
-                      {med ? `${med.name} ${med.concentration}` : 'Medicamento eliminado'}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => toggleActive(t)}
-                      title={t.active ? 'Pausar tratamiento' : 'Reactivar tratamiento'}
-                      aria-label={t.active ? 'Pausar tratamiento' : 'Reactivar tratamiento'}
-                      className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-                    >
-                      {t.active ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openEdit(t)}
-                      aria-label="Editar tratamiento"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-                    >
-                      <Edit3 className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteTreatment(t.id)}
-                      aria-label="Eliminar tratamiento"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <dl className="mt-5 grid grid-cols-3 gap-3 border-t border-slate-100 pt-4 text-xs dark:border-slate-800">
-                  <div>
-                    <dt className="text-slate-500 dark:text-slate-400">Dosis / toma</dt>
-                    <dd className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-                      {t.doseAmount} {med?.unitLabel ?? 'u.'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-500 dark:text-slate-400">Horarios</dt>
-                    <dd className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-                      {t.scheduleTimes.join(' · ')}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-500 dark:text-slate-400">Cobertura stock</dt>
-                    <dd className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-                      {daysCovered !== null ? `${daysCovered} días` : '—'}
-                    </dd>
-                  </div>
-                </dl>
-
-                {(t.indications || t.prescribingDoctor) && (
-                  <div className="mt-4 border-t border-slate-100 pt-3.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
-                    {t.indications && <p className="leading-relaxed">{t.indications}</p>}
-                    {t.prescribingDoctor && (
-                      <p className="mt-1 text-slate-400 dark:text-slate-500">
-                        Prescrito por {t.prescribingDoctor} · Inicio {formatShortDate(t.startDate)}
+                    {trt.condition && (
+                      <p className="mt-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                        Diagnóstico / Motivo: {trt.condition}
+                      </p>
+                    )}
+                    {trt.instructions && (
+                      <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                        {trt.instructions}
+                      </p>
+                    )}
+                    {linkedMeds.length > 0 && (
+                      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                        Medicación asociada:{' '}
+                        <span className="font-medium text-slate-700 dark:text-slate-200">
+                          {linkedMeds.map((m) => m.name).join(' · ')}
+                        </span>
                       </p>
                     )}
                   </div>
-                )}
-              </article>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <select
+                      value={trt.status}
+                      onChange={(e) => onUpdateStatus(trt.id, e.target.value as TreatmentStatus)}
+                      className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <option value="activo">Activo</option>
+                      <option value="pausado">En pausa</option>
+                      <option value="completado">Completado</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTreatment(trt.id)}
+                      aria-label={`Eliminar ${trt.name}`}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:hover:bg-red-950/40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
             );
           })}
         </div>
       )}
 
-      {modalOpen && (
-        <TreatmentModal
-          profileId={profileId}
-          medications={medications}
-          treatment={editing}
-          onSave={(t) => {
-            if (editing) {
-              onUpdateTreatment(t);
-            } else {
-              onAddTreatment(t);
-            }
-            setModalOpen(false);
-          }}
-          onClose={() => setModalOpen(false)}
-        />
-      )}
-    </div>
-  );
-};
-
-interface TreatmentModalProps {
-  profileId: string;
-  medications: Medication[];
-  treatment: Treatment | null;
-  onSave: (t: Treatment) => void;
-  onClose: () => void;
-}
-
-const TreatmentModal: React.FC<TreatmentModalProps> = ({
-  profileId,
-  medications,
-  treatment,
-  onSave,
-  onClose,
-}) => {
-  const [medicationId, setMedicationId] = useState(
-    treatment?.medicationId ?? medications[0]?.id ?? ''
-  );
-  const [title, setTitle] = useState(treatment?.title ?? '');
-  const [doseAmount, setDoseAmount] = useState(String(treatment?.doseAmount ?? 1));
-  const [scheduleText, setScheduleText] = useState(
-    treatment?.scheduleTimes.join(', ') ?? '08:00'
-  );
-  const [frequencyHours, setFrequencyHours] = useState(
-    String(treatment?.frequencyHours ?? 24)
-  );
-  const [startDate, setStartDate] = useState(treatment?.startDate ?? getTodayISO());
-  const [endDate, setEndDate] = useState(treatment?.endDate ?? '');
-  const [isChronic, setIsChronic] = useState(treatment?.isChronic ?? true);
-  const [prescribingDoctor, setPrescribingDoctor] = useState(
-    treatment?.prescribingDoctor ?? ''
-  );
-  const [indications, setIndications] = useState(treatment?.indications ?? '');
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !medicationId) return;
-    const parsedTimes = scheduleText
-      .split(/[,;\s]+/)
-      .map((s) => s.trim())
-      .filter((s) => /^\d{1,2}:\d{2}$/.test(s))
-      .map((s) => {
-        const [h, m] = s.split(':');
-        return `${h.padStart(2, '0')}:${m}`;
-      });
-
-    onSave({
-      id: treatment?.id ?? generateId('trt'),
-      profileId,
-      medicationId,
-      title: title.trim(),
-      doseAmount: Math.max(0.25, parseFloat(doseAmount) || 1),
-      frequencyHours: Math.max(1, parseInt(frequencyHours, 10) || 24),
-      scheduleTimes: parsedTimes.length > 0 ? parsedTimes : ['08:00'],
-      startDate,
-      endDate: isChronic ? '' : endDate,
-      isChronic,
-      prescribingDoctor: prescribingDoctor.trim(),
-      indications: indications.trim(),
-      active: treatment?.active ?? true,
-    });
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4">
-      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            {treatment ? 'Editar tratamiento' : 'Nuevo tratamiento'}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar"
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Nombre del tratamiento *
-            </label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ej. Control hipertensión arterial"
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Medicamento vinculado *
-              </label>
-              <select
-                value={medicationId}
-                onChange={(e) => setMedicationId(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/70 sm:p-4 backdrop-blur-sm">
+          <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Nuevo tratamiento
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                aria-label="Cerrar"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                {medications.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.concentration})
-                  </option>
-                ))}
-              </select>
+                <X className="h-4 w-4" />
+              </button>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Profesional que prescribe
-              </label>
-              <input
-                type="text"
-                value={prescribingDoctor}
-                onChange={(e) => setPrescribingDoctor(e.target.value)}
-                placeholder="Dr./Dra."
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              />
-            </div>
+            <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+              <div className="flex-1 space-y-3.5 overflow-y-auto p-5">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Nombre del tratamiento *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Ej: Esquema antibiótico 7 días"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Condición / Diagnóstico
+                    </label>
+                    <input
+                      type="text"
+                      value={condition}
+                      onChange={(e) => setCondition(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Profesional que indica
+                    </label>
+                    <input
+                      type="text"
+                      value={prescriber}
+                      onChange={(e) => setPrescriber(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Inicio
+                    </label>
+                    <input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Fin estimado
+                    </label>
+                    <input
+                      type="date"
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="treatment-stock-select"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Vincular medicamentos del stock
+                  </label>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <select
+                      id="treatment-stock-select"
+                      value={dropdownMedValue}
+                      onChange={(e) => handleDropdownSelect(e.target.value)}
+                      className="h-10 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      <option value="">
+                        {medications.length > 0
+                          ? `Seleccionar medicamento del stock (${medications.length})...`
+                          : 'Sin medicamentos en stock...'}
+                      </option>
+                      {medications.map((m) => {
+                        const alreadyLinked = selectedMedIds.includes(m.id);
+                        return (
+                          <option key={m.id} value={m.id}>
+                            {alreadyLinked ? '✓ ' : ''}
+                            {m.name}
+                            {m.dosage ? ` (${m.dosage})` : ''} — Stock: {m.stock} {m.unit}
+                          </option>
+                        );
+                      })}
+                      <option value="__new__">+ Agregar medicamento nuevo al stock...</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNewMedForm((prev) => !prev);
+                        setNewMedError('');
+                      }}
+                      className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/60 whitespace-nowrap"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Nuevo medicamento
+                    </button>
+                  </div>
+
+                  {linkedMedicationsList.length > 0 && (
+                    <ul className="mt-2.5 divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/70 dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-800/50">
+                      {linkedMedicationsList.map((med) => (
+                        <li
+                          key={med.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <Pill className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                            <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                              {med.name}
+                            </span>
+                            {med.dosage && (
+                              <span className="shrink-0 text-slate-500 dark:text-slate-400">
+                                {med.dosage}
+                              </span>
+                            )}
+                            <span className="shrink-0 font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                              · {med.stock} {med.unit}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeLinkedMed(med.id)}
+                            aria-label={`Quitar ${med.name}`}
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {showNewMedForm && (
+                    <div className="mt-3 space-y-3 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 dark:border-blue-900/70 dark:bg-blue-950/20">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                          Nuevo medicamento en stock
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowNewMedForm(false);
+                            setNewMedError('');
+                          }}
+                          className="text-xs font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                        >
+                          Cerrar
+                        </button>
+                      </div>
+
+                      {newMedError && (
+                        <p className="text-xs font-medium text-red-600 dark:text-red-400">
+                          {newMedError}
+                        </p>
+                      )}
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                            Nombre comercial *
+                          </label>
+                          <input
+                            type="text"
+                            value={newMedName}
+                            onChange={(e) => {
+                              setNewMedName(e.target.value);
+                              if (newMedError) setNewMedError('');
+                            }}
+                            placeholder="Ej: Amoxicilina 500 mg"
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                            Principio activo / Droga
+                          </label>
+                          <input
+                            type="text"
+                            value={newMedGeneric}
+                            onChange={(e) => setNewMedGeneric(e.target.value)}
+                            placeholder="Ej: Amoxicilina"
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                            Dosis
+                          </label>
+                          <input
+                            type="text"
+                            value={newMedDosage}
+                            onChange={(e) => setNewMedDosage(e.target.value)}
+                            placeholder="500 mg"
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                            Stock inicial
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            value={newMedStock}
+                            onChange={(e) => setNewMedStock(e.target.value)}
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                            Unidad
+                          </label>
+                          <input
+                            type="text"
+                            value={newMedUnit}
+                            onChange={(e) => setNewMedUnit(e.target.value)}
+                            placeholder="comp."
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                            Por toma
+                          </label>
+                          <input
+                            type="number"
+                            min="0.25"
+                            step="0.25"
+                            value={newMedDosePerIntake}
+                            onChange={(e) => setNewMedDosePerIntake(e.target.value)}
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          Horarios (separados por coma)
+                        </label>
+                        <input
+                          type="text"
+                          value={newMedTimes}
+                          onChange={(e) => setNewMedTimes(e.target.value)}
+                          placeholder="08:00, 20:00"
+                          className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                        />
+                      </div>
+
+                      <div className="flex justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowNewMedForm(false);
+                            setNewMedError('');
+                          }}
+                          className="h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCreateAndLinkMed}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Guardar y vincular
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Instrucciones
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={instructions}
+                    onChange={(e) => setInstructions(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+
+              <div className="flex shrink-0 justify-end gap-2 border-t border-slate-200 px-5 py-3.5 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="h-10 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700"
+                >
+                  Guardar
+                </button>
+              </div>
+            </form>
           </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Dosis por toma
-              </label>
-              <input
-                type="number"
-                step="0.25"
-                min="0.25"
-                value={doseAmount}
-                onChange={(e) => setDoseAmount(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Cada (horas)
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="168"
-                value={frequencyHours}
-                onChange={(e) => setFrequencyHours(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Horarios (HH:MM)
-              </label>
-              <input
-                type="text"
-                value={scheduleText}
-                onChange={(e) => setScheduleText(e.target.value)}
-                placeholder="08:00, 20:00"
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Fecha de inicio
-              </label>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Fecha de finalización
-              </label>
-              <input
-                type="date"
-                disabled={isChronic}
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 font-mono text-sm text-slate-900 disabled:opacity-45 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              />
-            </div>
-          </div>
-
-          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={isChronic}
-              onChange={(e) => setIsChronic(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
-            />
-            Tratamiento continuo / crónico (sin fecha de fin)
-          </label>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Indicaciones médicas
-            </label>
-            <textarea
-              rows={2}
-              value={indications}
-              onChange={(e) => setIndications(e.target.value)}
-              placeholder="Ej. Tomar en ayunas, no suspender sin consulta previa..."
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[44px] rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              className="min-h-[44px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-            >
-              {treatment ? 'Guardar cambios' : 'Crear tratamiento'}
-            </button>
-          </div>
-        </form>
-      </div>
+        </div>
+      )}
     </div>
   );
 };

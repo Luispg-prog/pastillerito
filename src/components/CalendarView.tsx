@@ -1,36 +1,27 @@
-import React, { useMemo, useState } from 'react';
+import React, {useMemo, useState} from 'react';
 import {
-  AlertTriangle,
-  BellRing,
+  Calendar as CalendarIcon,
   Check,
   ChevronLeft,
   ChevronRight,
+  MapPin,
   Plus,
   Trash2,
   X,
 } from 'lucide-react';
-import {
-  CalendarEventType,
-  MedicalEvent,
-  Medication,
-} from '../types/medicontrol';
-import {
-  addDaysISO,
-  formatShortDate,
-  generateId,
-  getTodayISO,
-} from '../utils/storage';
+import {CalendarEvent, CalendarEventCategory, ClinicalEntry, Profile} from '../types';
+import {getTodayIsoDate} from '../utils/storage';
 
-const EVENT_TYPES: CalendarEventType[] = [
-  'Turno Médico',
-  'Renovación Receta',
-  'Estudio Clínico',
-  'Vacuna',
-  'Recordatorio',
-];
+interface CalendarViewProps {
+  profile: Profile;
+  events: CalendarEvent[];
+  clinicalEntries: ClinicalEntry[];
+  onAddEvent: (ev: Omit<CalendarEvent, 'id' | 'profileId'>) => void;
+  onToggleEvent: (id: string) => void;
+  onDeleteEvent: (id: string) => void;
+}
 
-const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-const MONTHS = [
+const MONTH_NAMES = [
   'Enero',
   'Febrero',
   'Marzo',
@@ -45,524 +36,407 @@ const MONTHS = [
   'Diciembre',
 ];
 
-interface CalendarViewProps {
-  profileId: string;
-  events: MedicalEvent[];
-  medications: Medication[];
-  onAddEvent: (evt: MedicalEvent) => void;
-  onToggleEvent: (id: string) => void;
-  onDeleteEvent: (id: string) => void;
-}
+const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+const CATEGORY_LABELS: Record<CalendarEventCategory, string> = {
+  cita: 'Turno médico',
+  estudio: 'Estudio',
+  renovacion: 'Renovar receta',
+  control: 'Control',
+};
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
-  profileId,
+  profile,
   events,
-  medications,
+  clinicalEntries,
   onAddEvent,
   onToggleEvent,
   onDeleteEvent,
 }) => {
-  const todayISO = getTodayISO();
-  const [cursorDate, setCursorDate] = useState(() => {
+  const today = getTodayIsoDate();
+  const [viewDate, setViewDate] = useState(() => {
     const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1);
+    return {year: now.getFullYear(), month: now.getMonth()};
   });
-  const [selectedISO, setSelectedISO] = useState(todayISO);
-  const [modalOpen, setModalOpen] = useState(false);
+  const [selectedDate, setSelectedDate] = useState(today);
+  const [showModal, setShowModal] = useState(false);
 
-  const year = cursorDate.getFullYear();
-  const month = cursorDate.getMonth();
-
-  const calendarCells = useMemo(() => {
-    const firstDayOfWeek = (new Date(year, month, 1).getDay() + 6) % 7; // Monday = 0
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const cells: Array<{ dateISO: string | null; dayNum: number | null }> = [];
-    for (let i = 0; i < firstDayOfWeek; i++) {
-      cells.push({ dateISO: null, dayNum: null });
-    }
-    for (let d = 1; d <= daysInMonth; d++) {
-      const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      cells.push({ dateISO: iso, dayNum: d });
-    }
-    return cells;
-  }, [year, month]);
-
-  const selectedEvents = useMemo(
-    () =>
-      events
-        .filter((e) => e.dateISO === selectedISO)
-        .sort((a, b) => a.time.localeCompare(b.time)),
-    [events, selectedISO]
-  );
-
-  const selectedExpiringMeds = useMemo(
-    () => medications.filter((m) => m.expirationDate === selectedISO),
-    [medications, selectedISO]
-  );
-
-  const selectedAlertEvents = useMemo(
-    () =>
-      events.filter((e) => {
-        if (
-          e.completed ||
-          typeof e.alertDaysBefore !== 'number' ||
-          e.alertDaysBefore <= 0
-        ) {
-          return false;
-        }
-        const alertStartISO = addDaysISO(e.dateISO, -e.alertDaysBefore);
-        return selectedISO >= alertStartISO && selectedISO < e.dateISO;
-      }),
-    [events, selectedISO]
-  );
-
-  const prevMonth = () => setCursorDate(new Date(year, month - 1, 1));
-  const nextMonth = () => setCursorDate(new Date(year, month + 1, 1));
-  const goToday = () => {
-    const now = new Date();
-    setCursorDate(new Date(now.getFullYear(), now.getMonth(), 1));
-    setSelectedISO(todayISO);
-  };
-
-  return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-      {/* Monthly Grid */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 lg:col-span-7">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-              {MONTHS[month]} {year}
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Turnos médicos, renovaciones de recetas y vencimientos de stock.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={goToday}
-              className="min-h-[38px] rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              Hoy
-            </button>
-            <button
-              type="button"
-              onClick={prevMonth}
-              aria-label="Mes anterior"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={nextMonth}
-              aria-label="Mes siguiente"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-6 grid grid-cols-7 gap-1 text-center text-xs font-medium text-slate-400 dark:text-slate-500">
-          {WEEKDAYS.map((wd) => (
-            <div key={wd} className="py-2">
-              {wd}
-            </div>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-7 gap-1.5">
-          {calendarCells.map((cell, idx) => {
-            if (!cell.dateISO || cell.dayNum === null) {
-              return <div key={`empty-${idx}`} className="h-12 sm:h-14" />;
-            }
-            const iso = cell.dateISO;
-            const dayEvents = events.filter((e) => e.dateISO === iso);
-            const dayAlerts = events.filter(
-              (e) =>
-                !e.completed &&
-                typeof e.alertDaysBefore === 'number' &&
-                e.alertDaysBefore > 0 &&
-                addDaysISO(e.dateISO, -e.alertDaysBefore) === iso
-            );
-            const dayExp = medications.filter((m) => m.expirationDate === iso);
-            const isSelected = iso === selectedISO;
-            const isToday = iso === todayISO;
-
-            return (
-              <button
-                key={iso}
-                type="button"
-                onClick={() => setSelectedISO(iso)}
-                className={`relative flex h-12 flex-col items-center justify-center rounded-xl border text-xs font-mono tabular-nums transition-colors sm:h-14 ${
-                  isSelected
-                    ? 'border-blue-600 bg-blue-600 font-bold text-white'
-                    : isToday
-                      ? 'border-blue-600/40 bg-blue-50/70 font-bold text-blue-700 dark:border-blue-500/40 dark:bg-blue-950/30 dark:text-blue-300'
-                      : 'border-transparent text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-                }`}
-              >
-                <span>{cell.dayNum}</span>
-                {(dayEvents.length > 0 || dayExp.length > 0 || dayAlerts.length > 0) && (
-                  <span className="mt-1 flex items-center gap-1">
-                    {dayEvents.length > 0 && (
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          isSelected ? 'bg-white' : 'bg-blue-600 dark:bg-blue-400'
-                        }`}
-                      />
-                    )}
-                    {(dayExp.length > 0 || dayAlerts.length > 0) && (
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          isSelected ? 'bg-amber-200' : 'bg-amber-500'
-                        }`}
-                      />
-                    )}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Selected Day Agenda */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 lg:col-span-5">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
-          <div>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Agenda del día
-            </p>
-            <h3 className="mt-0.5 font-mono text-base font-bold text-slate-900 tabular-nums dark:text-slate-100">
-              {formatShortDate(selectedISO)}
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
-          >
-            <Plus className="h-4 w-4" />
-            Agendar evento
-          </button>
-        </div>
-
-        <div className="mt-5 space-y-4">
-          {selectedAlertEvents.map((evt) => {
-            const diffDays = Math.round(
-              (new Date(`${evt.dateISO}T00:00:00`).getTime() -
-                new Date(`${selectedISO}T00:00:00`).getTime()) /
-                (1000 * 60 * 60 * 24)
-            );
-            return (
-              <div
-                key={`alert-${evt.id}`}
-                className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-900/50 dark:bg-amber-950/30"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
-                    <BellRing className="h-4 w-4 shrink-0" />
-                    Alerta anticipada ({diffDays === 1 ? 'falta 1 día' : `faltan ${diffDays} días`})
-                  </div>
-                  <span className="font-mono text-[11px] font-semibold text-amber-700 tabular-nums dark:text-amber-400">
-                    {formatShortDate(evt.dateISO)}
-                  </span>
-                </div>
-                <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
-                  {evt.title}
-                </p>
-                {evt.notes && (
-                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                    {evt.notes}
-                  </p>
-                )}
-              </div>
-            );
-          })}
-
-          {selectedExpiringMeds.map((med) => (
-            <div
-              key={med.id}
-              className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-900/50 dark:bg-amber-950/30"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                Vencimiento de medicamento
-              </div>
-              <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">
-                {med.name} {med.concentration}
-              </p>
-              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                Stock actual: {med.stock} {med.unitLabel} · Lote {med.batchNumber || '—'}
-              </p>
-            </div>
-          ))}
-
-          {selectedEvents.length === 0 &&
-          selectedExpiringMeds.length === 0 &&
-          selectedAlertEvents.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-              No hay turnos ni vencimientos registrados para esta fecha.
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {selectedEvents.map((evt) => (
-                <div key={evt.id} className="py-3.5 first:pt-0 last:pb-0">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="font-mono font-semibold text-slate-700 tabular-nums dark:text-slate-300">
-                          {evt.time}
-                        </span>
-                        <span>· {evt.type}</span>
-                        {typeof evt.alertDaysBefore === 'number' && evt.alertDaysBefore > 0 && (
-                          <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
-                            · <BellRing className="h-3 w-3" /> Alerta {evt.alertDaysBefore}d antes
-                          </span>
-                        )}
-                      </p>
-                      <h4
-                        className={`mt-1 text-sm font-semibold ${
-                          evt.completed
-                            ? 'text-slate-400 line-through'
-                            : 'text-slate-900 dark:text-slate-100'
-                        }`}
-                      >
-                        {evt.title}
-                      </h4>
-                      {evt.location && (
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                          {evt.location}
-                        </p>
-                      )}
-                      {evt.notes && (
-                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                          {evt.notes}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onToggleEvent(evt.id)}
-                        aria-label={evt.completed ? 'Marcar pendiente' : 'Marcar completado'}
-                        className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
-                          evt.completed
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-400'
-                            : 'border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <Check className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteEvent(evt.id)}
-                        aria-label="Eliminar evento"
-                        className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {modalOpen && (
-        <EventModal
-          profileId={profileId}
-          defaultDateISO={selectedISO}
-          onSave={(evt) => {
-            onAddEvent(evt);
-            setModalOpen(false);
-          }}
-          onClose={() => setModalOpen(false)}
-        />
-      )}
-    </div>
-  );
-};
-
-interface EventModalProps {
-  profileId: string;
-  defaultDateISO: string;
-  onSave: (evt: MedicalEvent) => void;
-  onClose: () => void;
-}
-
-const EventModal: React.FC<EventModalProps> = ({
-  profileId,
-  defaultDateISO,
-  onSave,
-  onClose,
-}) => {
-  const [dateISO, setDateISO] = useState(defaultDateISO);
-  const [time, setTime] = useState('09:30');
-  const [type, setType] = useState<CalendarEventType>('Turno Médico');
   const [title, setTitle] = useState('');
+  const [time, setTime] = useState('09:00');
+  const [category, setCategory] = useState<CalendarEventCategory>('cita');
   const [location, setLocation] = useState('');
   const [notes, setNotes] = useState('');
-  const [alertDaysBefore, setAlertDaysBefore] = useState('0');
+
+  const daysGrid = useMemo(() => {
+    const firstDay = new Date(viewDate.year, viewDate.month, 1);
+    const startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+    const daysInMonth = new Date(viewDate.year, viewDate.month + 1, 0).getDate();
+
+    const cells: {iso: string | null; day: number | null}[] = [];
+    for (let i = 0; i < startOffset; i++) {
+      cells.push({iso: null, day: null});
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const mStr = String(viewDate.month + 1).padStart(2, '0');
+      const dStr = String(d).padStart(2, '0');
+      cells.push({iso: `${viewDate.year}-${mStr}-${dStr}`, day: d});
+    }
+    return cells;
+  }, [viewDate]);
+
+  const eventsByDate = useMemo(() => {
+    const map = new Map<string, {events: CalendarEvent[]; entries: ClinicalEntry[]}>();
+    for (const ev of events) {
+      const current = map.get(ev.date) ?? {events: [], entries: []};
+      current.events.push(ev);
+      map.set(ev.date, current);
+    }
+    for (const entry of clinicalEntries) {
+      const current = map.get(entry.date) ?? {events: [], entries: []};
+      current.entries.push(entry);
+      map.set(entry.date, current);
+    }
+    return map;
+  }, [events, clinicalEntries]);
+
+  const selectedItems = eventsByDate.get(selectedDate) ?? {events: [], entries: []};
+
+  const changeMonth = (delta: number) => {
+    setViewDate((prev) => {
+      const next = new Date(prev.year, prev.month + delta, 1);
+      return {year: next.getFullYear(), month: next.getMonth()};
+    });
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const parsedAlert = Math.max(0, parseInt(alertDaysBefore, 10) || 0);
-    onSave({
-      id: generateId('evt'),
-      profileId,
-      dateISO,
+    onAddEvent({
+      date: selectedDate,
       time,
-      type,
       title: title.trim(),
+      category,
       location: location.trim(),
       notes: notes.trim(),
       completed: false,
-      alertDaysBefore: parsedAlert > 0 ? parsedAlert : undefined,
     });
+    setTitle('');
+    setLocation('');
+    setNotes('');
+    setShowModal(false);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4">
-      <div className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            Agendar evento médico
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar"
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            <X className="h-5 w-5" />
-          </button>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Almanaque Médico
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Turnos, estudios programados, renovaciones y registros clínicos de {profile.name}
+          </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Fecha *
-              </label>
-              <input
-                type="date"
-                required
-                value={dateISO}
-                onChange={(e) => setDateISO(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              />
+        <button
+          type="button"
+          onClick={() => setShowModal(true)}
+          className="inline-flex h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
+        >
+          <Plus className="h-4 w-4" />
+          Agendar evento
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Month Grid */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 lg:col-span-2">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              {MONTH_NAMES[viewDate.month]} {viewDate.year}
+            </h2>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => changeMonth(-1)}
+                aria-label="Mes anterior"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const now = new Date();
+                  setViewDate({year: now.getFullYear(), month: now.getMonth()});
+                  setSelectedDate(today);
+                }}
+                className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Hoy
+              </button>
+              <button
+                type="button"
+                onClick={() => changeMonth(1)}
+                aria-label="Mes siguiente"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </div>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">
+            {WEEKDAYS.map((wd) => (
+              <div key={wd} className="py-2">
+                {wd}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5">
+            {daysGrid.map((cell, idx) => {
+              if (!cell.iso || !cell.day) {
+                return <div key={`empty_${idx}`} className="h-14 sm:h-16" />;
+              }
+              const dayData = eventsByDate.get(cell.iso);
+              const evCount = dayData?.events.length ?? 0;
+              const entryCount = dayData?.entries.length ?? 0;
+              const isSelected = cell.iso === selectedDate;
+              const isToday = cell.iso === today;
+
+              return (
+                <button
+                  key={cell.iso}
+                  type="button"
+                  onClick={() => setSelectedDate(cell.iso!)}
+                  className={`flex h-14 sm:h-16 flex-col items-start justify-between rounded-xl border p-2 text-left transition-colors ${
+                    isSelected
+                      ? 'border-blue-600 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/40'
+                      : isToday
+                        ? 'border-slate-400 bg-slate-50 dark:border-slate-600 dark:bg-slate-800/60'
+                        : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800/40'
+                  }`}
+                >
+                  <span
+                    className={`font-mono text-xs font-bold tabular-nums ${
+                      isSelected
+                        ? 'text-blue-700 dark:text-blue-300'
+                        : 'text-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    {cell.day}
+                  </span>
+                  {(evCount > 0 || entryCount > 0) && (
+                    <span className="truncate font-mono text-[10px] font-semibold tabular-nums text-blue-600 dark:text-blue-400">
+                      {evCount > 0 ? `${evCount} ev.` : ''}
+                      {evCount > 0 && entryCount > 0 ? ' · ' : ''}
+                      {entryCount > 0 ? `${entryCount} hc` : ''}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Selected Date Agenda */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Hora
-              </label>
-              <input
-                type="time"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              />
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Agenda del día</p>
+              <h3 className="font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                {selectedDate}
+              </h3>
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Tipo de evento
-            </label>
-            <select
-              value={type}
-              onChange={(e) => setType(e.target.value as CalendarEventType)}
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-            >
-              {EVENT_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Título *
-            </label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ej. Control endocrinología"
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Centro / Dirección / Portal
-            </label>
-            <input
-              type="text"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="Consultorio 205"
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Preparación / Notas
-            </label>
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Ayuno 8 horas, llevar último análisis..."
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Alerta anticipada
-            </label>
-            <select
-              value={alertDaysBefore}
-              onChange={(e) => setAlertDaysBefore(e.target.value)}
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-950 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-            >
-              <option value="0">Sin alerta previa</option>
-              <option value="1">1 día antes</option>
-              <option value="3">3 días antes</option>
-              <option value="7">7 días antes</option>
-            </select>
-          </div>
-
-          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
             <button
               type="button"
-              onClick={onClose}
-              className="min-h-[44px] rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              onClick={() => setShowModal(true)}
+              className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              className="min-h-[44px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-            >
-              Guardar evento
+              <Plus className="h-3.5 w-3.5" />
+              Agregar
             </button>
           </div>
-        </form>
+
+          <div className="mt-4 space-y-3">
+            {selectedItems.events.length === 0 && selectedItems.entries.length === 0 ? (
+              <div className="py-8 text-center">
+                <CalendarIcon className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  No hay eventos ni entradas clínicas en esta fecha.
+                </p>
+              </div>
+            ) : (
+              <>
+                {selectedItems.events.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="font-mono font-semibold tabular-nums">{ev.time}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-blue-600 dark:text-blue-400">
+                            {CATEGORY_LABELS[ev.category]}
+                          </span>
+                        </div>
+                        <p
+                          className={`mt-1 text-sm font-semibold ${
+                            ev.completed
+                              ? 'line-through text-slate-400'
+                              : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                        >
+                          {ev.title}
+                        </p>
+                        {ev.location && (
+                          <p className="mt-1 flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                            <MapPin className="h-3 w-3 shrink-0" />
+                            <span>{ev.location}</span>
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onToggleEvent(ev.id)}
+                          title={ev.completed ? 'Marcar pendiente' : 'Marcar completado'}
+                          className={`flex h-8 w-8 items-center justify-center rounded-lg border ${
+                            ev.completed
+                              ? 'border-emerald-600 bg-emerald-600 text-white'
+                              : 'border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700'
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteEvent(ev.id)}
+                          aria-label={`Eliminar ${ev.title}`}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:text-red-600 dark:border-slate-700"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                {selectedItems.entries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60"
+                  >
+                    <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      Entrada de Historia Clínica
+                    </p>
+                    <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {entry.title}
+                    </p>
+                    {entry.attachments.length > 0 && (
+                      <p className="mt-1 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        {entry.attachments.length} archivo(s) adjunto(s)
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        </div>
       </div>
+
+      {/* Add Event Modal */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/70 sm:p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Agendar evento ({selectedDate})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Título *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Ej: Consulta clínica / Análisis de sangre"
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Hora
+                  </label>
+                  <input
+                    type="time"
+                    value={time}
+                    onChange={(e) => setTime(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Categoría
+                  </label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value as CalendarEventCategory)}
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    <option value="cita">Turno médico</option>
+                    <option value="estudio">Estudio</option>
+                    <option value="renovacion">Renovar receta</option>
+                    <option value="control">Control</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Lugar / Centro
+                </label>
+                <input
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="h-10 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700"
+                >
+                  Guardar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

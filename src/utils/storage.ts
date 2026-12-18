@@ -1,42 +1,235 @@
-import { createInitialStore } from '../data/seedData';
-import {
-  EmergencyContact,
-  MediControlStore,
-  Medication,
-  PatientProfile,
-  Treatment,
-} from '../types/medicontrol';
+import {AppDataState} from '../types';
 
-const STORE_KEY = 'medicontrol_store_v1';
-const THEME_KEY = 'medicontrol_theme_v1';
+const STORAGE_KEY = 'pastillerito_state_v1';
+const THEME_KEY = 'pastillerito_theme_v1';
 
-export function loadStore(): MediControlStore {
+export function createId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function getTodayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function createInitialData(): AppDataState {
+  const today = getTodayIsoDate();
+  const p1 = 'prof_principal';
+  const p2 = 'prof_familiar';
+
+  return {
+    activeProfileId: p1,
+    profiles: [
+      {
+        id: p1,
+        name: 'Elena Morales',
+        relationship: 'Titular',
+        birthDate: '1978-05-14',
+        bloodType: 'O+',
+        allergies: 'Penicilina',
+        notes: 'Control hipertensión y perfil lipídico semestral.',
+        accentColor: '#2563EB',
+      },
+      {
+        id: p2,
+        name: 'Mateo Morales',
+        relationship: 'Hijo',
+        birthDate: '2014-09-22',
+        bloodType: 'A+',
+        allergies: 'Ninguna conocida',
+        notes: 'Control pediátrico anual.',
+        accentColor: '#059669',
+      },
+    ],
+    medications: [
+      {
+        id: 'med_losartan',
+        profileId: p1,
+        name: 'Losartán 50 mg',
+        genericName: 'Losartán potásico',
+        presentation: 'Comprimidos recubiertos',
+        dosage: '50 mg',
+        stock: 24,
+        minStock: 10,
+        unit: 'comp.',
+        dosePerIntake: 1,
+        scheduleTimes: ['08:00', '20:00'],
+        notes: 'Tomar con agua, con o sin alimentos.',
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: 'med_atorvastatina',
+        profileId: p1,
+        name: 'Atorvastatina 20 mg',
+        genericName: 'Atorvastatina cálcica',
+        presentation: 'Comprimidos',
+        dosage: '20 mg',
+        stock: 6,
+        minStock: 8,
+        unit: 'comp.',
+        dosePerIntake: 1,
+        scheduleTimes: ['21:30'],
+        notes: 'Preferentemente por la noche.',
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: 'med_vitd',
+        profileId: p1,
+        name: 'Vitamina D3 2000 UI',
+        genericName: 'Colecalciferol',
+        presentation: 'Cápsulas blandas',
+        dosage: '2000 UI',
+        stock: 42,
+        minStock: 10,
+        unit: 'cáps.',
+        dosePerIntake: 1,
+        scheduleTimes: ['13:00'],
+        notes: 'Junto con el almuerzo.',
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: 'med_amoxi_susp',
+        profileId: p2,
+        name: 'Salbutamol Aerosol',
+        genericName: 'Salbutamol',
+        presentation: 'Inhalador 100 mcg/dosis',
+        dosage: '100 mcg',
+        stock: 140,
+        minStock: 30,
+        unit: 'puffs',
+        dosePerIntake: 2,
+        scheduleTimes: ['08:00'],
+        notes: 'Solo ante indicación médica o control de esfuerzo.',
+        updatedAt: new Date().toISOString(),
+      },
+    ],
+    intakeLogs: [
+      {
+        id: 'log_1',
+        profileId: p1,
+        medicationId: 'med_losartan',
+        medicationName: 'Losartán 50 mg',
+        doseTaken: 1,
+        unit: 'comp.',
+        takenAt: new Date(Date.now() - 1000 * 60 * 60 * 4).toISOString(),
+        notes: 'Toma matinal regular',
+      },
+    ],
+    treatments: [
+      {
+        id: 'trt_hta',
+        profileId: p1,
+        name: 'Control Antihipertensivo',
+        condition: 'Hipertensión arterial estadio I',
+        prescriber: 'Dra. Sofía Méndez (Cardiología)',
+        startDate: '2026-01-15',
+        endDate: '2026-12-31',
+        status: 'activo',
+        medicationIds: ['med_losartan', 'med_atorvastatina'],
+        instructions: 'Control de presión arterial 3 veces por semana y laboratorio semestral.',
+      },
+    ],
+    clinicalEntries: [
+      {
+        id: 'clin_1',
+        profileId: p1,
+        date: '2026-11-28',
+        type: 'estudio',
+        title: 'Perfil Lipídico y Glucemia en Ayunas',
+        specialty: 'Laboratorio Bioquímico',
+        doctor: 'Dr. Carlos Benítez',
+        institution: 'Centro Diagnóstico Norte',
+        studyReference: 'Protocolo #LB-2026-8841',
+        summary:
+          'Colesterol total 184 mg/dL, LDL 104 mg/dL, HDL 54 mg/dL, Glucemia 91 mg/dL. Valores dentro de rango objetivo.',
+        attachments: [],
+        createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 18).toISOString(),
+        updatedAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 18).toISOString(),
+      },
+      {
+        id: 'clin_2',
+        profileId: p1,
+        date: '2026-12-05',
+        type: 'consulta',
+        title: 'Control Cardiológico Semestral',
+        specialty: 'Cardiología',
+        doctor: 'Dra. Sofía Méndez',
+        institution: 'Instituto Cardiovascular del Sur',
+        studyReference: 'ECG Basal + Presurometría',
+        summary:
+          'PA en consultorio 122/78 mmHg. Ritmo sinusal normal sin alteraciones del ST. Continuar esquema actual y reponer Atorvastatina.',
+        attachments: [],
+        createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 10).toISOString(),
+        updatedAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 10).toISOString(),
+      },
+    ],
+    calendarEvents: [
+      {
+        id: 'cal_1',
+        profileId: p1,
+        date: today,
+        time: '18:30',
+        title: 'Renovar receta de Atorvastatina 20 mg',
+        category: 'renovacion',
+        location: 'Portal Paciente / Farmacia Central',
+        notes: 'Quedan menos de 8 comprimidos en stock.',
+        completed: false,
+      },
+      {
+        id: 'cal_2',
+        profileId: p1,
+        date: '2026-12-22',
+        time: '09:30',
+        title: 'Ecocardiograma Doppler de Control',
+        category: 'estudio',
+        location: 'Instituto Cardiovascular del Sur · Piso 2',
+        notes: 'Llevar estudios previos adjuntos.',
+        completed: false,
+      },
+    ],
+  };
+}
+
+export function loadAppData(): AppDataState {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      const seed = createInitialStore();
-      saveStore(seed);
-      return seed;
+      const initial = createInitialData();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+      return initial;
     }
-    const parsed = JSON.parse(raw) as MediControlStore;
-    if (!parsed || !Array.isArray(parsed.profiles) || parsed.profiles.length === 0) {
-      const seed = createInitialStore();
-      saveStore(seed);
-      return seed;
-    }
-    return parsed;
+    const parsed = JSON.parse(raw) as Partial<AppDataState>;
+    const fallback = createInitialData();
+    const profiles = Array.isArray(parsed.profiles) && parsed.profiles.length > 0 ? parsed.profiles : fallback.profiles;
+    const activeProfileId =
+      parsed.activeProfileId && profiles.some((p) => p.id === parsed.activeProfileId)
+        ? parsed.activeProfileId
+        : profiles[0].id;
+    return {
+      activeProfileId,
+      profiles,
+      medications: Array.isArray(parsed.medications) ? parsed.medications : fallback.medications,
+      intakeLogs: Array.isArray(parsed.intakeLogs) ? parsed.intakeLogs : fallback.intakeLogs,
+      treatments: Array.isArray(parsed.treatments) ? parsed.treatments : fallback.treatments,
+      clinicalEntries: Array.isArray(parsed.clinicalEntries) ? parsed.clinicalEntries : fallback.clinicalEntries,
+      calendarEvents: Array.isArray(parsed.calendarEvents) ? parsed.calendarEvents : fallback.calendarEvents,
+    };
   } catch {
-    const seed = createInitialStore();
-    saveStore(seed);
-    return seed;
+    return createInitialData();
   }
 }
 
-export function saveStore(store: MediControlStore): void {
+export function saveAppData(state: AppDataState): void {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(store));
-  } catch {
-    // Storage quota exceeded or unavailable
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (err) {
+    console.error('Error guardando datos locales:', err);
   }
 }
 
@@ -44,8 +237,11 @@ export function loadTheme(): 'light' | 'dark' {
   try {
     const saved = localStorage.getItem(THEME_KEY);
     if (saved === 'dark' || saved === 'light') return saved;
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
   } catch {
-    // ignore
+    // Ignore storage access errors
   }
   return 'light';
 }
@@ -54,132 +250,6 @@ export function saveTheme(theme: 'light' | 'dark'): void {
   try {
     localStorage.setItem(THEME_KEY, theme);
   } catch {
-    // ignore
+    // Ignore storage access errors
   }
-}
-
-export function validateStoreBackup(data: unknown): { valid: boolean; store?: MediControlStore; error?: string } {
-  if (!data || typeof data !== 'object') {
-    return { valid: false, error: 'El archivo JSON no contiene un objeto válido.' };
-  }
-  const obj = data as Partial<MediControlStore>;
-  if (!Array.isArray(obj.profiles) || obj.profiles.length === 0) {
-    return { valid: false, error: 'El respaldo debe incluir al menos un perfil de paciente.' };
-  }
-  if (
-    !Array.isArray(obj.medications) ||
-    !Array.isArray(obj.treatments) ||
-    !Array.isArray(obj.doseLogs) ||
-    !Array.isArray(obj.clinicalRecords) ||
-    !Array.isArray(obj.medicalEvents)
-  ) {
-    return { valid: false, error: 'Estructura incompleta: faltan colecciones requeridas de Pastillerito.' };
-  }
-
-  const activeProfileId =
-    typeof obj.activeProfileId === 'string' && obj.profiles.some((p) => p.id === obj.activeProfileId)
-      ? obj.activeProfileId
-      : obj.profiles[0].id;
-
-  return {
-    valid: true,
-    store: {
-      version: typeof obj.version === 'number' ? obj.version : 1,
-      activeProfileId,
-      profiles: obj.profiles,
-      medications: obj.medications,
-      treatments: obj.treatments,
-      doseLogs: obj.doseLogs,
-      clinicalRecords: obj.clinicalRecords,
-      medicalEvents: obj.medicalEvents,
-    },
-  };
-}
-
-export function getTodayISO(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-export function addDaysISO(baseDateISO: string, days: number): string {
-  const date = new Date(`${baseDateISO}T00:00:00`);
-  date.setDate(date.getDate() + days);
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-export function daysUntilDate(dateISO: string): number {
-  if (!dateISO) return 9999;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const target = new Date(`${dateISO}T00:00:00`);
-  const diffMs = target.getTime() - today.getTime();
-  return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-}
-
-export function formatShortDate(dateISO: string): string {
-  if (!dateISO) return '—';
-  const [y, m, d] = dateISO.split('-');
-  if (!y || !m || !d) return dateISO;
-  return `${d}/${m}/${y}`;
-}
-
-export function calculateAgeLabel(birthDateISO: string): string {
-  if (!birthDateISO) return '—';
-  const birth = new Date(`${birthDateISO}T00:00:00`);
-  const today = new Date();
-  let age = today.getFullYear() - birth.getFullYear();
-  const m = today.getMonth() - birth.getMonth();
-  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
-    age--;
-  }
-  if (age < 1) {
-    const months = Math.max(1, (today.getFullYear() - birth.getFullYear()) * 12 + m);
-    return `${months} meses`;
-  }
-  return `${age} años`;
-}
-
-export function estimateCoverageDays(med: Medication, treatments: Treatment[]): number | null {
-  const activeTreatments = treatments.filter(
-    (t) => t.active && t.medicationId === med.id && t.doseAmount > 0 && t.scheduleTimes.length > 0
-  );
-  if (activeTreatments.length === 0) return null;
-  const dailyConsumption = activeTreatments.reduce(
-    (sum, t) => sum + t.doseAmount * t.scheduleTimes.length,
-    0
-  );
-  if (dailyConsumption <= 0) return null;
-  return Math.floor(med.stock / dailyConsumption);
-}
-
-export function getEmergencyContacts(profile: PatientProfile): EmergencyContact[] {
-  if (Array.isArray(profile.emergencyContacts) && profile.emergencyContacts.length > 0) {
-    return profile.emergencyContacts
-      .map((c) => ({
-        id: c.id || generateId('emg'),
-        label: c.label?.trim() || undefined,
-        phone: c.phone.trim(),
-      }))
-      .filter((c) => Boolean(c.phone));
-  }
-  if (profile.emergencyPhone?.trim()) {
-    return [
-      {
-        id: 'emg-primary',
-        label: 'Principal',
-        phone: profile.emergencyPhone.trim(),
-      },
-    ];
-  }
-  return [];
-}
-
-export function generateId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }

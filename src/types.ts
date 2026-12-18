@@ -1,0 +1,134 @@
+export type NavSection =
+  | 'medicamentos'
+  | 'historia'
+  | 'tratamientos'
+  | 'almanaque'
+  | 'calculadoras';
+
+export interface Profile {
+  id: string;
+  name: string;
+  relationship: string;
+  birthDate: string;
+  bloodType: string;
+  allergies: string;
+  notes: string;
+  accentColor: string;
+}
+
+export interface Medication {
+  id: string;
+  profileId: string;
+  name: string;
+  genericName: string;
+  presentation: string;
+  dosage: string;
+  stock: number;
+  minStock: number;
+  unit: string;
+  dosePerIntake: number;
+  scheduleTimes: string[];
+  notes: string;
+  updatedAt: string;
+}
+
+export interface IntakeLog {
+  id: string;
+  profileId: string;
+  medicationId: string;
+  medicationName: string;
+  doseTaken: number;
+  unit: string;
+  takenAt: string;
+  notes: string;
+}
+
+export type TreatmentStatus = 'activo' | 'pausado' | 'completado';
+
+export interface Treatment {
+  id: string;
+  profileId: string;
+  name: string;
+  condition: string;
+  prescriber: string;
+  startDate: string;
+  endDate: string;
+  status: TreatmentStatus;
+  medicationIds: string[];
+  instructions: string;
+}
+
+export type ClinicalEntryType =
+  | 'estudio'
+  | 'consulta'
+  | 'diagnostico'
+  | 'receta'
+  | 'vacuna'
+  | 'urgencia'
+  | 'otro';
+
+export interface ClinicalAttachment {
+  id: string;
+  fileName: string;
+  filePath: string;
+  mimeType: string;
+  size: number;
+  studyReference: string;
+  addedAt: string;
+  hasStoredBlob: boolean;
+}
+
+export interface ClinicalEntry {
+  id: string;
+  profileId: string;
+  date: string;
+  type: ClinicalEntryType;
+  title: string;
+  specialty: string;
+  doctor: string;
+  institution: string;
+  studyReference: string;
+  summary: string;
+  attachments: ClinicalAttachment[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CalendarEventCategory = 'cita' | 'estudio' | 'renovacion' | 'control';
+
+export interface CalendarEvent {
+  id: string;
+  profileId: string;
+  date: string;
+  time: string;
+  title: string;
+  category: CalendarEventCategory;
+  location: string;
+  notes: string;
+  completed: boolean;
+}
+
+export interface AppDataState {
+  activeProfileId: string;
+  profiles: Profile[];
+  medications: Medication[];
+  intakeLogs: IntakeLog[];
+  treatments: Treatment[];
+  clinicalEntries: ClinicalEntry[];
+  calendarEvents: CalendarEvent[];
+}
+
+export interface BackupPayload {
+  version: number;
+  exportedAt: string;
+  app: string;
+  data: AppDataState;
+  attachmentBlobs?: Record<
+    string,
+    {
+      mimeType: string;
+      fileName: string;
+      dataUrl: string;
+    }
+  >;
+}
