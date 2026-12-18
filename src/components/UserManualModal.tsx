@@ -326,9 +326,11 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({onClose, onActi
         {/* Top Modal Header */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
-              <BookOpen className="h-5 w-5" />
-            </div>
+            <img
+              src="/logo.png"
+              alt="Logo Pastillerito"
+              className="h-10 w-10 shrink-0 rounded-xl object-contain ring-1 ring-slate-200/80 dark:ring-slate-700/80"
+            />
             <div className="min-w-0">
               <h2 className="truncate text-lg font-bold text-slate-900 dark:text-slate-100">
                 Manual de usuario — Pastillerito

@@ -397,21 +397,28 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 dark:bg-[#090D16] dark:text-slate-100 pb-20 md:pb-10">
-      {/* Top Bar Contract: [Brand title] — [5 nav links] — [1 primary action] */}
+      {/* Top Bar Contract: [Logo + Brand title] — [5 nav links] — [1 primary action] */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:gap-8">
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               setActiveNav('historia');
             }}
-            className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0"
           >
-            Pastillerito
+            <img
+              src="/logo.png"
+              alt="Logo Pastillerito"
+              className="h-9 w-9 rounded-xl object-contain ring-1 ring-slate-200/80 dark:ring-slate-700/80 shrink-0"
+            />
+            <span className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+              Pastillerito
+            </span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-6">
+          <nav className="hidden md:flex items-center gap-3.5 lg:gap-6">
             {NAV_ITEMS.map((item) => {
               const active = activeNav === item.id;
               return (
@@ -419,7 +426,7 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveNav(item.id)}
-                  className={`border-b-2 py-4 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  className={`border-b-2 py-4 text-xs lg:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400'
                       : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'

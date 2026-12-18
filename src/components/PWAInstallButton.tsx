@@ -36,10 +36,22 @@ export const PWAInstallButton: React.FC = () => {
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
             <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Instalar en iPhone / iPad
-              </h3>
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/logo.png"
+                  alt="Logo Pastillerito"
+                  className="h-11 w-11 rounded-xl object-contain ring-1 ring-slate-200/80 dark:ring-slate-700/80 shrink-0"
+                />
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    Instalar Pastillerito
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    iPhone / iPad
+                  </p>
+                </div>
+              </div>
+              <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
                 1. Toca el botón <strong>Compartir</strong> en la barra de Safari.<br />
                 2. Selecciona <strong>Agregar a inicio</strong>.
               </p>
