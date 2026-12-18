@@ -1,5 +1,6 @@
 import {useEffect, useMemo, useState} from 'react';
 import {
+  BookOpen,
   Calculator,
   Calendar,
   ClipboardList,
@@ -22,6 +23,7 @@ import {MedicationsView} from './components/MedicationsView';
 import {ProfileModal} from './components/ProfileModal';
 import {PWAInstallButton} from './components/PWAInstallButton';
 import {TreatmentsView} from './components/TreatmentsView';
+import {ManualQuickAction, UserManualModal} from './components/UserManualModal';
 import {useOnlineStatus} from './hooks/usePWAInstall';
 import {
   AppDataState,
@@ -67,6 +69,7 @@ export default function App() {
   } | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
 
   useEffect(() => {
     saveAppData(state);
@@ -362,6 +365,18 @@ export default function App() {
     setClinicalModalOpen(true);
   };
 
+  const handleManualQuickAction = (action: ManualQuickAction) => {
+    if (action.type === 'nav') {
+      setActiveNav(action.section);
+    } else if (action.type === 'profiles') {
+      setProfileModalOpen(true);
+    } else if (action.type === 'backup') {
+      setBackupModalOpen(true);
+    } else if (action.type === 'new-entry') {
+      openNewClinicalEntry();
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 dark:bg-[#090D16] dark:text-slate-100 pb-20 md:pb-10">
       {/* Top Bar Contract: [Brand title] — [5 nav links] — [1 primary action] */}
@@ -429,8 +444,16 @@ export default function App() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <PWAInstallButton />
+            <button
+              type="button"
+              onClick={() => setManualModalOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Manual de usuario</span>
+            </button>
             <button
               type="button"
               onClick={() => setBackupModalOpen(true)}
@@ -591,6 +614,13 @@ export default function App() {
           state={state}
           onRestoreState={(next) => setState(next)}
           onClose={() => setBackupModalOpen(false)}
+        />
+      )}
+
+      {manualModalOpen && (
+        <UserManualModal
+          onClose={() => setManualModalOpen(false)}
+          onAction={handleManualQuickAction}
         />
       )}
     </div>
