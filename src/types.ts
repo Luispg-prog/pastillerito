@@ -11,6 +11,12 @@ export interface EmergencyContact {
   phone: string;
 }
 
+export interface PatientPathology {
+  id: string;
+  name: string;
+  diagnosedDate: string;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -26,6 +32,7 @@ export interface Profile {
   emergencyContacts?: EmergencyContact[];
   healthInsurance?: string;
   healthInsuranceNumber?: string;
+  pathologies?: PatientPathology[];
 }
 
 export interface Medication {

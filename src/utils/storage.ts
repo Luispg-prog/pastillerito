@@ -1,4 +1,4 @@
-import {AppDataState, EmergencyContact, Profile} from '../types';
+import {AppDataState, EmergencyContact, PatientPathology, Profile} from '../types';
 
 const STORAGE_KEY = 'pastillerito_state_v1';
 const THEME_KEY = 'pastillerito_theme_v1';
@@ -19,6 +19,13 @@ export function getProfileEmergencyContacts(
     ];
   }
   return [];
+}
+
+export function getProfilePathologies(
+  profile: Pick<Profile, 'pathologies'>
+): PatientPathology[] {
+  if (!Array.isArray(profile.pathologies)) return [];
+  return profile.pathologies.filter((p) => p.name.trim() || p.diagnosedDate.trim());
 }
 
 export function createId(prefix: string): string {
@@ -62,6 +69,9 @@ export function createInitialData(): AppDataState {
         ],
         healthInsurance: 'OSDE 210',
         healthInsuranceNumber: '3104-8821-04',
+        pathologies: [
+          {id: 'pat_1', name: 'Hipertensión arterial', diagnosedDate: '2021-03-15'},
+        ],
       },
       {
         id: p2,

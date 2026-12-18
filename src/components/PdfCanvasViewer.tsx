@@ -179,7 +179,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             type="button"
             onClick={() => scrollToPage(currentPage - 1)}
             disabled={currentPage <= 1}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 disabled:opacity-40 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -190,7 +190,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             type="button"
             onClick={() => scrollToPage(currentPage + 1)}
             disabled={currentPage >= numPages}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 disabled:opacity-40 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300"
           >
             <ChevronRight className="h-4 w-4" />
           </button>

@@ -170,7 +170,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
             type="button"
             onClick={() => exportClinicalHistoryPdf(profile, filtered)}
             disabled={filtered.length === 0}
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 whitespace-nowrap"
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 text-sm font-semibold text-blue-700 hover:bg-blue-100/80 disabled:opacity-50 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
           >
             <FileDown className="h-4 w-4" />
             Exportar PDF
@@ -195,7 +195,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
               onClick={() => setViewMode('entradas')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                 viewMode === 'entradas'
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100'
+                  ? 'bg-blue-600 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
@@ -207,7 +207,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
               onClick={() => setViewMode('carpeta')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                 viewMode === 'carpeta'
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100'
+                  ? 'bg-blue-600 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
@@ -239,7 +239,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
                   onClick={() => setTypeFilter(opt.value)}
                   className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100'
+                      ? 'bg-blue-600 text-white shadow-sm'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                   }`}
                 >
@@ -313,7 +313,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
                         handleCopyPath(attachment.id, attachment.filePath || attachment.fileName)
                       }
                       title="Copiar ruta"
-                      className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      className="inline-flex h-9 items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
                     >
                       {copiedId === attachment.id ? (
                         <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -327,7 +327,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
                         type="button"
                         onClick={() => handleDownloadAttachment(attachment)}
                         title="Descargar archivo"
-                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
                       >
                         <Download className="h-3.5 w-3.5" />
                       </button>
@@ -427,7 +427,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onEditEntry(entry)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                     Editar
@@ -505,7 +505,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
                             type="button"
                             onClick={() => handleCopyPath(att.id, att.filePath || att.fileName)}
                             title="Copiar dirección path"
-                            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                            className="flex h-9 w-9 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
                           >
                             {copiedId === att.id ? (
                               <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -518,7 +518,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
                             onClick={() =>
                               onViewAttachment(entry.attachments, att.id, entry.title, entry.date)
                             }
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 whitespace-nowrap"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
                           >
                             <Eye className="h-3.5 w-3.5" />
                             Ver archivo

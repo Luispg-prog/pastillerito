@@ -51,7 +51,7 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         title: 'Cambiar, editar o crear perfiles de pacientes',
         detail:
-          'En la barra superior debajo del menú, toca el botón con el nombre del paciente activo o "Ver perfil" para consultar su ficha completa. Desde "Perfiles de Pacientes" puedes elegir otro perfil, ver sus datos, editarlos o pulsar "Agregar nuevo perfil" para personalizar el ícono de pastilla (o subir una imagen propia), el color identificatorio, nombre completo, vínculo, fecha de nacimiento, grupo sanguíneo, alergias, obra social y número de afiliado, contacto y teléfono de llamada de emergencia, y notas.',
+          'En la barra superior debajo del menú, toca el botón con el nombre del paciente activo o "Ver perfil" para consultar su ficha completa. Desde "Perfiles de Pacientes" puedes elegir otro perfil, ver sus datos, editarlos o pulsar "Agregar nuevo perfil" para personalizar el ícono de pastilla (o subir una imagen propia), el color identificatorio, nombre completo, vínculo, fecha de nacimiento, grupo sanguíneo, alergias, obra social y número de afiliado, patologías con fecha de diagnóstico, contactos de llamada de emergencia y notas.',
       },
       {
         title: 'Alternar modo claro y modo oscuro',
@@ -441,7 +441,7 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({onClose, onActi
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="mt-4 h-9 rounded-xl border border-slate-200 px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  className="mt-4 h-9 rounded-xl border border-blue-200 bg-blue-50/70 px-4 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
                 >
                   Limpiar búsqueda
                 </button>
@@ -533,7 +533,7 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({onClose, onActi
                           <button
                             type="button"
                             onClick={() => setActiveChapterId(prev.id)}
-                            className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                            className="h-9 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
                           >
                             ← {prev.number}. {prev.title}
                           </button>
@@ -544,7 +544,7 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({onClose, onActi
                           <button
                             type="button"
                             onClick={() => setActiveChapterId(next.id)}
-                            className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                            className="h-9 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
                           >
                             {next.number}. {next.title} →
                           </button>
@@ -552,7 +552,7 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({onClose, onActi
                           <button
                             type="button"
                             onClick={onClose}
-                            className="h-9 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700"
+                            className="h-9 rounded-lg bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700"
                           >
                             Cerrar manual
                           </button>

@@ -199,7 +199,7 @@ export const FileViewerModal: React.FC<FileViewerModalProps> = ({
               <button
                 type="button"
                 onClick={handleCopyPath}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
               >
                 {copiedPath ? (
                   <Check className="h-3 w-3 text-emerald-600" />
@@ -233,12 +233,12 @@ export const FileViewerModal: React.FC<FileViewerModalProps> = ({
 
           <div className="flex shrink-0 items-center gap-2">
             {(isImage || isPdf) && blob && (
-              <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800">
+              <div className="flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/50 p-1 dark:border-blue-800/70 dark:bg-blue-950/30">
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))))}
                   title="Alejar"
-                  className="flex h-8 w-8 items-center justify-center rounded-md text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-700"
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-blue-700 hover:bg-white dark:text-blue-300 dark:hover:bg-slate-800"
                 >
                   <ZoomOut className="h-4 w-4" />
                 </button>
@@ -249,7 +249,7 @@ export const FileViewerModal: React.FC<FileViewerModalProps> = ({
                   type="button"
                   onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.2).toFixed(2))))}
                   title="Acercar"
-                  className="flex h-8 w-8 items-center justify-center rounded-md text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-700"
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-blue-700 hover:bg-white dark:text-blue-300 dark:hover:bg-slate-800"
                 >
                   <ZoomIn className="h-4 w-4" />
                 </button>
@@ -257,7 +257,7 @@ export const FileViewerModal: React.FC<FileViewerModalProps> = ({
                   type="button"
                   onClick={() => setRotation((r) => (r + 90) % 360)}
                   title="Rotar 90°"
-                  className="flex h-8 w-8 items-center justify-center rounded-md text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-700"
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-blue-700 hover:bg-white dark:text-blue-300 dark:hover:bg-slate-800"
                 >
                   <RotateCw className="h-4 w-4" />
                 </button>
@@ -301,7 +301,7 @@ export const FileViewerModal: React.FC<FileViewerModalProps> = ({
                   onClick={() => setSelectedId(att.id)}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-slate-900 text-white dark:bg-blue-600 dark:text-white'
+                      ? 'bg-blue-600 text-white'
                       : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
                   }`}
                 >

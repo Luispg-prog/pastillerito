@@ -1,7 +1,7 @@
 import {jsPDF} from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {ClinicalEntry, Medication, Profile} from '../types';
-import {getProfileEmergencyContacts} from './storage';
+import {getProfileEmergencyContacts, getProfilePathologies} from './storage';
 
 export function exportClinicalHistoryPdf(profile: Profile, entries: ClinicalEntry[]): void {
   const doc = new jsPDF({orientation: 'portrait', unit: 'mm', format: 'a4'});
@@ -16,13 +16,18 @@ export function exportClinicalHistoryPdf(profile: Profile, entries: ClinicalEntr
     profile.healthInsurance || profile.healthInsuranceNumber
       ? ` · Obra social: ${[profile.healthInsurance, profile.healthInsuranceNumber ? `N.º ${profile.healthInsuranceNumber}` : ''].filter(Boolean).join(' ')}`
       : '';
+  const pathologies = getProfilePathologies(profile);
+  const pathologyText =
+    pathologies.length > 0
+      ? ` · Patologías: ${pathologies.map((p) => (p.diagnosedDate ? `${p.name} (${p.diagnosedDate})` : p.name)).join(', ')}`
+      : '';
   const contacts = getProfileEmergencyContacts(profile);
   const emergencyText =
     contacts.length > 0
       ? ` · Emergencia: ${contacts.map((c) => [c.name, c.phone].filter(Boolean).join(' ')).join(' / ')}`
       : '';
   doc.text(
-    `Vínculo: ${profile.relationship} · Grupo: ${profile.bloodType || 'N/D'} · Alergias: ${profile.allergies || 'Ninguna'}${insuranceText}${emergencyText}`,
+    `Vínculo: ${profile.relationship} · Grupo: ${profile.bloodType || 'N/D'} · Alergias: ${profile.allergies || 'Ninguna'}${insuranceText}${pathologyText}${emergencyText}`,
     14,
     25
   );

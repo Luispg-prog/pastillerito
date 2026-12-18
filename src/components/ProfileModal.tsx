@@ -1,7 +1,11 @@
 import React, {useRef, useState} from 'react';
 import {Check, Edit3, Eye, ImagePlus, Phone, Plus, Trash2, User, X} from 'lucide-react';
-import {EmergencyContact, Profile} from '../types';
-import {createId, getProfileEmergencyContacts} from '../utils/storage';
+import {EmergencyContact, PatientPathology, Profile} from '../types';
+import {
+  createId,
+  getProfileEmergencyContacts,
+  getProfilePathologies,
+} from '../utils/storage';
 import {
   PROFILE_AVATAR_PRESETS,
   PROFILE_COLOR_PRESETS,
@@ -86,6 +90,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContact[]>([]);
   const [healthInsurance, setHealthInsurance] = useState('');
   const [healthInsuranceNumber, setHealthInsuranceNumber] = useState('');
+  const [pathologies, setPathologies] = useState<PatientPathology[]>([]);
   const [avatarError, setAvatarError] = useState<string | null>(null);
 
   const customImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -111,6 +116,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setEmergencyContacts([{id: createId('ec'), name: '', phone: ''}]);
     setHealthInsurance('');
     setHealthInsuranceNumber('');
+    setPathologies([{id: createId('pat'), name: '', diagnosedDate: ''}]);
     setAvatarError(null);
     setFormMode('add');
   };
@@ -134,6 +140,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     );
     setHealthInsurance(profile.healthInsurance || '');
     setHealthInsuranceNumber(profile.healthInsuranceNumber || '');
+    const existingPathologies = getProfilePathologies(profile);
+    setPathologies(
+      existingPathologies.length > 0
+        ? existingPathologies.map((p) => ({...p}))
+        : [{id: createId('pat'), name: '', diagnosedDate: ''}]
+    );
     setAvatarError(null);
     setFormMode('edit');
   };
@@ -154,6 +166,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   const removeEmergencyContactRow = (id: string) => {
     setEmergencyContacts((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const addPathologyRow = () => {
+    setPathologies((prev) => [...prev, {id: createId('pat'), name: '', diagnosedDate: ''}]);
+  };
+
+  const updatePathologyRow = (
+    id: string,
+    field: 'name' | 'diagnosedDate',
+    value: string
+  ) => {
+    setPathologies((prev) =>
+      prev.map((p) => (p.id === id ? {...p, [field]: value} : p))
+    );
+  };
+
+  const removePathologyRow = (id: string) => {
+    setPathologies((prev) => prev.filter((p) => p.id !== id));
   };
 
   const closeForm = () => {
@@ -190,6 +220,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       }))
       .filter((c) => c.name || c.phone);
 
+    const cleanedPathologies: PatientPathology[] = pathologies
+      .map((pat) => ({
+        id: pat.id,
+        name: pat.name.trim(),
+        diagnosedDate: pat.diagnosedDate.trim(),
+      }))
+      .filter((pat) => pat.name || pat.diagnosedDate);
+
     const payload: Omit<Profile, 'id'> = {
       name: name.trim(),
       relationship: relationship.trim() || 'Familiar',
@@ -204,6 +242,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       emergencyContactPhone: cleanedContacts[0]?.phone || '',
       healthInsurance: healthInsurance.trim(),
       healthInsuranceNumber: healthInsuranceNumber.trim(),
+      pathologies: cleanedPathologies,
     };
 
     if (formMode === 'edit' && editingId) {
@@ -283,6 +322,26 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         </p>
                       )}
                       {(() => {
+                        const rowPathologies = getProfilePathologies(p);
+                        if (rowPathologies.length === 0) return null;
+                        return (
+                          <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-slate-300">
+                            {rowPathologies.length === 1
+                              ? 'Patología: '
+                              : `Patologías (${rowPathologies.length}): `}
+                            <span className="font-medium">
+                              {rowPathologies
+                                .map((pat) =>
+                                  pat.diagnosedDate
+                                    ? `${pat.name || 'Sin especificar'} (${pat.diagnosedDate})`
+                                    : pat.name
+                                )
+                                .join(' · ')}
+                            </span>
+                          </p>
+                        );
+                      })()}
+                      {(() => {
                         const rowContacts = getProfileEmergencyContacts(p);
                         if (rowContacts.length === 0) return null;
                         return (
@@ -313,7 +372,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       onClick={() => openViewPanel(p)}
                       aria-label={`Ver perfil ${p.name}`}
                       title="Ver perfil"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
                     >
                       <Eye className="h-3.5 w-3.5" />
                     </button>
@@ -322,7 +381,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       onClick={() => openEditForm(p)}
                       aria-label={`Editar perfil ${p.name}`}
                       title="Editar perfil"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
@@ -350,7 +409,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             <button
               type="button"
               onClick={openAddForm}
-              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
             >
               <Plus className="h-4 w-4" />
               Agregar nuevo perfil
@@ -436,6 +495,40 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
               <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
                 {(() => {
+                  const viewPathologies = getProfilePathologies(viewingProfile);
+                  return (
+                    <>
+                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Patologías y fecha ({viewPathologies.length})
+                      </p>
+                      {viewPathologies.length > 0 ? (
+                        <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+                          {viewPathologies.map((pat) => (
+                            <li
+                              key={pat.id}
+                              className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                            >
+                              <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                {pat.name || 'Patología sin nombre'}
+                              </span>
+                              <span className="font-mono text-xs tabular-nums text-blue-600 dark:text-blue-400">
+                                {pat.diagnosedDate || 'Fecha no especificada'}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          Sin patologías registradas
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                {(() => {
                   const viewContacts = getProfileEmergencyContacts(viewingProfile);
                   return (
                     <>
@@ -500,7 +593,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       onSelectProfile(viewingProfile.id);
                       onClose();
                     }}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
                   >
                     <Check className="h-3.5 w-3.5" />
                     Usar este perfil
@@ -778,6 +871,65 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
                   />
                 </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Patologías y fecha de diagnóstico
+                  </label>
+                  <button
+                    type="button"
+                    onClick={addPathologyRow}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300 whitespace-nowrap"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Agregar patología
+                  </button>
+                </div>
+
+                {pathologies.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2.5 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
+                    Sin patologías cargadas. Toca «Agregar patología» para añadir una.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {pathologies.map((pat, idx) => (
+                      <div
+                        key={pat.id}
+                        className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-[1fr_160px_auto] sm:items-center dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <input
+                          type="text"
+                          value={pat.name}
+                          onChange={(e) =>
+                            updatePathologyRow(pat.id, 'name', e.target.value)
+                          }
+                          placeholder={`Patología ${idx + 1} (Ej: Hipertensión arterial)`}
+                          className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+                        />
+                        <input
+                          type="date"
+                          value={pat.diagnosedDate}
+                          onChange={(e) =>
+                            updatePathologyRow(pat.id, 'diagnosedDate', e.target.value)
+                          }
+                          aria-label={`Fecha de diagnóstico patología ${idx + 1}`}
+                          className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 font-mono text-xs tabular-nums dark:border-slate-700 dark:bg-slate-800"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removePathologyRow(pat.id)}
+                          aria-label={`Quitar patología ${idx + 1}`}
+                          title="Quitar patología"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center justify-self-end rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2.5">

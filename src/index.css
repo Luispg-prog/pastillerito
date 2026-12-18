@@ -4,6 +4,7 @@
 @layer base {
   :root {
     font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+    --profile-accent-contrast: #ffffff;
   }
 
   body {
@@ -17,5 +18,13 @@
 
   .font-mono {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+@layer utilities {
+  .bg-blue-600.text-white,
+  .bg-blue-700.text-white,
+  .hover\:bg-blue-700.text-white:hover {
+    color: var(--profile-accent-contrast, #ffffff);
   }
 }

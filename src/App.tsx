@@ -41,11 +41,13 @@ import {deleteAttachmentBlob, saveAttachmentBlob} from './utils/fileDb';
 import {
   createId,
   getProfileEmergencyContacts,
+  getProfilePathologies,
   loadAppData,
   loadTheme,
   saveAppData,
   saveTheme,
 } from './utils/storage';
+import {applyProfileAccentTheme} from './utils/themeColor';
 
 const NAV_ITEMS: {id: NavSection; label: string; shortLabel: string}[] = [
   {id: 'medicamentos', label: 'Medicamentos', shortLabel: 'Stock'},
@@ -95,6 +97,10 @@ export default function App() {
       state.profiles[0],
     [state.profiles, state.activeProfileId]
   );
+
+  useEffect(() => {
+    applyProfileAccentTheme(activeProfile?.accentColor);
+  }, [activeProfile?.accentColor]);
 
   const profileMeds = useMemo(
     () => state.medications.filter((m) => m.profileId === activeProfile.id),
@@ -446,7 +452,7 @@ export default function App() {
                 setProfileViewTargetId(null);
                 setProfileModalOpen(true);
               }}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white pl-1.5 pr-3 font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-blue-200 bg-white pl-1.5 pr-3 font-semibold text-slate-800 hover:bg-blue-50/70 dark:border-blue-800/70 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-blue-950/40 whitespace-nowrap"
             >
               <ProfileAvatar profile={activeProfile} size="sm" />
               <span>{activeProfile.name}</span>
@@ -458,9 +464,9 @@ export default function App() {
                 setProfileViewTargetId(activeProfile.id);
                 setProfileModalOpen(true);
               }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
             >
-              <Eye className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <Eye className="h-3.5 w-3.5" />
               <span>Ver perfil</span>
             </button>
             {activeProfile.allergies && (
@@ -481,6 +487,24 @@ export default function App() {
                 </strong>
               </span>
             )}
+            {(() => {
+              const activePathologies = getProfilePathologies(activeProfile);
+              if (activePathologies.length === 0) return null;
+              return (
+                <span className="hidden lg:inline text-xs text-slate-500 dark:text-slate-400">
+                  {activePathologies.length > 1 ? 'Patologías: ' : 'Patología: '}
+                  <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                    {activePathologies
+                      .map((pat) =>
+                        pat.diagnosedDate
+                          ? `${pat.name || 'Sin especificar'} (${pat.diagnosedDate})`
+                          : pat.name
+                      )
+                      .join(' · ')}
+                  </strong>
+                </span>
+              );
+            })()}
             {(() => {
               const activeContacts = getProfileEmergencyContacts(activeProfile);
               if (activeContacts.length === 0) return null;
@@ -516,15 +540,15 @@ export default function App() {
             <button
               type="button"
               onClick={() => setManualModalOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
             >
-              <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <BookOpen className="h-3.5 w-3.5" />
               <span>Manual de usuario</span>
             </button>
             <button
               type="button"
               onClick={() => setBackupModalOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
             >
               <DatabaseBackup className="h-3.5 w-3.5" />
               Respaldo JSON
@@ -533,7 +557,7 @@ export default function App() {
               type="button"
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
               aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
