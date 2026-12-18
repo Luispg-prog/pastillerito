@@ -5,12 +5,13 @@ import {
   Calendar,
   ClipboardList,
   DatabaseBackup,
+  Eye,
   FileText,
   Moon,
+  Phone,
   Pill,
   Plus,
   Sun,
-  User,
   WifiOff,
 } from 'lucide-react';
 import {BackupModal} from './components/BackupModal';
@@ -20,6 +21,7 @@ import {ClinicalEntryModal, DraftAttachment} from './components/ClinicalEntryMod
 import {ClinicalHistoryView} from './components/ClinicalHistoryView';
 import {FileViewerModal, PreviewableAttachment} from './components/FileViewerModal';
 import {MedicationsView} from './components/MedicationsView';
+import {ProfileAvatar} from './components/ProfileAvatar';
 import {ProfileModal} from './components/ProfileModal';
 import {PWAInstallButton} from './components/PWAInstallButton';
 import {TreatmentsView} from './components/TreatmentsView';
@@ -38,6 +40,7 @@ import {
 import {deleteAttachmentBlob, saveAttachmentBlob} from './utils/fileDb';
 import {
   createId,
+  getProfileEmergencyContacts,
   loadAppData,
   loadTheme,
   saveAppData,
@@ -68,6 +71,7 @@ export default function App() {
     date: string;
   } | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileViewTargetId, setProfileViewTargetId] = useState<string | null>(null);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [manualModalOpen, setManualModalOpen] = useState(false);
 
@@ -346,6 +350,13 @@ export default function App() {
     }));
   };
 
+  const handleUpdateProfile = (id: string, profileData: Omit<Profile, 'id'>) => {
+    setState((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) => (p.id === id ? {...profileData, id} : p)),
+    }));
+  };
+
   const handleDeleteProfile = (id: string) => {
     setState((prev) => {
       if (prev.profiles.length <= 1) return prev;
@@ -369,6 +380,7 @@ export default function App() {
     if (action.type === 'nav') {
       setActiveNav(action.section);
     } else if (action.type === 'profiles') {
+      setProfileViewTargetId(null);
       setProfileModalOpen(true);
     } else if (action.type === 'backup') {
       setBackupModalOpen(true);
@@ -427,21 +439,76 @@ export default function App() {
       {/* Workspace Context Bar (Multi-profile, Backup JSON, Theme, PWA Install) */}
       <div className="border-b border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-900/50">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
             <button
               type="button"
-              onClick={() => setProfileModalOpen(true)}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+              onClick={() => {
+                setProfileViewTargetId(null);
+                setProfileModalOpen(true);
+              }}
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white pl-1.5 pr-3 font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
             >
-              <User className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <ProfileAvatar profile={activeProfile} size="sm" />
               <span>{activeProfile.name}</span>
               <span className="text-slate-400">· {activeProfile.relationship}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setProfileViewTargetId(activeProfile.id);
+                setProfileModalOpen(true);
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap"
+            >
+              <Eye className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Ver perfil</span>
             </button>
             {activeProfile.allergies && (
               <span className="hidden sm:inline text-xs text-slate-500 dark:text-slate-400">
                 Alergias: <strong className="text-slate-700 dark:text-slate-200">{activeProfile.allergies}</strong>
               </span>
             )}
+            {(activeProfile.healthInsurance || activeProfile.healthInsuranceNumber) && (
+              <span className="hidden lg:inline text-xs text-slate-500 dark:text-slate-400">
+                Obra social:{' '}
+                <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                  {[
+                    activeProfile.healthInsurance,
+                    activeProfile.healthInsuranceNumber ? `N.º ${activeProfile.healthInsuranceNumber}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </strong>
+              </span>
+            )}
+            {(() => {
+              const activeContacts = getProfileEmergencyContacts(activeProfile);
+              if (activeContacts.length === 0) return null;
+              return (
+                <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+                  <span>{activeContacts.length > 1 ? 'Emergencias:' : 'Emergencia:'}</span>
+                  {activeContacts.map((contact, idx) => (
+                    <span key={contact.id} className="inline-flex items-center gap-1">
+                      {idx > 0 && <span aria-hidden="true" className="text-slate-400">·</span>}
+                      {contact.name && (
+                        <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                          {contact.name}
+                        </strong>
+                      )}
+                      {contact.phone && (
+                        <a
+                          href={`tel:${contact.phone.replace(/[^\d+]/g, '')}`}
+                          className="font-mono font-semibold tabular-nums text-rose-600 underline decoration-rose-300 underline-offset-2 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
+                        >
+                          {contact.phone}
+                        </a>
+                      )}
+                    </span>
+                  ))}
+                </span>
+              );
+            })()}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -602,10 +669,15 @@ export default function App() {
         <ProfileModal
           profiles={state.profiles}
           activeProfileId={activeProfile.id}
+          initialViewProfileId={profileViewTargetId}
           onSelectProfile={(id) => setState((prev) => ({...prev, activeProfileId: id}))}
           onAddProfile={handleAddProfile}
+          onUpdateProfile={handleUpdateProfile}
           onDeleteProfile={handleDeleteProfile}
-          onClose={() => setProfileModalOpen(false)}
+          onClose={() => {
+            setProfileModalOpen(false);
+            setProfileViewTargetId(null);
+          }}
         />
       )}
 

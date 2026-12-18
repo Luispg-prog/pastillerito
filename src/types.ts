@@ -5,6 +5,12 @@ export type NavSection =
   | 'almanaque'
   | 'calculadoras';
 
+export interface EmergencyContact {
+  id: string;
+  name: string;
+  phone: string;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -14,6 +20,12 @@ export interface Profile {
   allergies: string;
   notes: string;
   accentColor: string;
+  avatarUrl?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  emergencyContacts?: EmergencyContact[];
+  healthInsurance?: string;
+  healthInsuranceNumber?: string;
 }
 
 export interface Medication {

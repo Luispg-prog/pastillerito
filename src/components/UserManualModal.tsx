@@ -49,9 +49,9 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
       'Pastillerito permite administrar la salud de una o varias personas desde un mismo dispositivo, guardando toda la información de manera local y sin necesidad de conexión a internet.',
     steps: [
       {
-        title: 'Cambiar o crear perfiles de pacientes',
+        title: 'Cambiar, editar o crear perfiles de pacientes',
         detail:
-          'En la barra superior debajo del menú, toca el botón con el nombre del paciente activo (por ejemplo, "Paciente Principal · Titular"). Desde allí puedes seleccionar otro perfil o tocar "Agregar nuevo perfil" para cargar nombre completo, vínculo, fecha de nacimiento, grupo sanguíneo y alergias.',
+          'En la barra superior debajo del menú, toca el botón con el nombre del paciente activo o "Ver perfil" para consultar su ficha completa. Desde "Perfiles de Pacientes" puedes elegir otro perfil, ver sus datos, editarlos o pulsar "Agregar nuevo perfil" para personalizar el ícono de pastilla (o subir una imagen propia), el color identificatorio, nombre completo, vínculo, fecha de nacimiento, grupo sanguíneo, alergias, obra social y número de afiliado, contacto y teléfono de llamada de emergencia, y notas.',
       },
       {
         title: 'Alternar modo claro y modo oscuro',

@@ -1,105 +1,71 @@
 import React from 'react';
+import {User} from 'lucide-react';
+import {Profile} from '../types';
 
-export const USER_FACES_SHEET_SRC = '/assets/aistudio/image_d21903ab_84793b62.jpg';
-const SHEET_WIDTH = 1344;
-const SHEET_HEIGHT = 756;
-
-export interface UserFaceOption {
+export interface ProfileAvatarPreset {
   id: string;
   label: string;
-  viewBox: string;
+  url: string;
 }
 
-export const USER_FACE_OPTIONS: UserFaceOption[] = [
-  { id: 'face-1', label: 'Cápsula con gorra', viewBox: '14 239 296 296' },
-  { id: 'face-2', label: 'Pastilla con lentes', viewBox: '286 257 264 264' },
-  { id: 'face-3', label: 'Pastilla celeste', viewBox: '540 263 264 264' },
-  { id: 'face-4', label: 'Cápsula fiesta', viewBox: '775 226 304 304' },
-  { id: 'face-5', label: 'Cápsula con moño', viewBox: '1045 243 290 290' },
+export const PROFILE_AVATAR_PRESETS: ProfileAvatarPreset[] = [
+  {id: 'pill_1', label: 'Cápsula Gorra', url: '/avatars/pill_1.png'},
+  {id: 'pill_2', label: 'Pastilla Lentes', url: '/avatars/pill_2.png'},
+  {id: 'pill_3', label: 'Píldora Flores', url: '/avatars/pill_3.png'},
+  {id: 'pill_4', label: 'Cápsula Fiesta', url: '/avatars/pill_4.png'},
+  {id: 'pill_5', label: 'Cápsula Moño', url: '/avatars/pill_5.png'},
 ];
 
-const LEGACY_EMOJI_MAP: Record<string, string> = {
-  '😊': 'face-1',
-  '😎': 'face-2',
-  '🙂': 'face-3',
-  '🥳': 'face-4',
-  '🤗': 'face-5',
-};
+export const PROFILE_COLOR_PRESETS: {label: string; hex: string}[] = [
+  {label: 'Azul', hex: '#2563EB'},
+  {label: 'Esmeralda', hex: '#059669'},
+  {label: 'Violeta', hex: '#7C3AED'},
+  {label: 'Rosa', hex: '#E11D48'},
+  {label: 'Ámbar', hex: '#D97706'},
+  {label: 'Turquesa', hex: '#0891B2'},
+  {label: 'Naranja', hex: '#EA580C'},
+  {label: 'Pizarra', hex: '#475569'},
+];
 
-export function resolveUserFace(value?: string): UserFaceOption | null {
-  if (!value) return null;
-  const mappedId = LEGACY_EMOJI_MAP[value] ?? value;
-  return USER_FACE_OPTIONS.find((face) => face.id === mappedId) ?? null;
+interface ProfileAvatarProps {
+  profile: Pick<Profile, 'name' | 'accentColor' | 'avatarUrl'>;
+  size?: 'sm' | 'md' | 'lg';
 }
 
-export function normalizeUserFaceId(value?: string): string {
-  return resolveUserFace(value)?.id ?? '';
-}
-
-export const UserFaceGraphic: React.FC<{
-  face: UserFaceOption;
-  className?: string;
-}> = ({ face, className = 'h-full w-full' }) => (
-  <svg
-    viewBox={face.viewBox}
-    className={`block ${className}`}
-    role="img"
-    aria-label={face.label}
-  >
-    <image
-      href={USER_FACES_SHEET_SRC}
-      x={0}
-      y={0}
-      width={SHEET_WIDTH}
-      height={SHEET_HEIGHT}
-    />
-  </svg>
-);
-
-type AvatarSize = 'xs' | 'sm' | 'md' | 'lg';
-
-const SIZE_CLASSES: Record<AvatarSize, string> = {
-  xs: 'h-6 w-6 rounded-md text-[10px]',
-  sm: 'h-7 w-7 rounded-lg text-[11px]',
-  md: 'h-8 w-8 rounded-lg text-xs',
-  lg: 'h-12 w-12 rounded-2xl text-base',
+const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', {box: string; icon: string}> = {
+  sm: {box: 'h-6 w-6', icon: 'h-3.5 w-3.5'},
+  md: {box: 'h-10 w-10', icon: 'h-4 w-4'},
+  lg: {box: 'h-14 w-14', icon: 'h-6 w-6'},
 };
 
-export const ProfileAvatar: React.FC<{
-  name: string;
-  avatarColor: string;
-  avatarEmoji?: string;
-  size?: AvatarSize;
-  className?: string;
-}> = ({ name, avatarColor, avatarEmoji, size = 'md', className = '' }) => {
-  const face = resolveUserFace(avatarEmoji);
-  const initials =
-    name
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((n) => n[0])
-      .join('')
-      .toUpperCase() || 'PA';
+export const ProfileAvatar: React.FC<ProfileAvatarProps> = ({profile, size = 'md'}) => {
+  const color = profile.accentColor || '#2563EB';
+  const {box, icon} = SIZE_CLASSES[size];
 
-  if (face) {
+  if (profile.avatarUrl) {
     return (
       <div
-        className={`flex items-center justify-center overflow-hidden bg-[#F9F2E0] shrink-0 ${SIZE_CLASSES[size]} ${className}`}
-        style={{ boxShadow: `inset 0 0 0 2px ${avatarColor}` }}
+        className={`${box} shrink-0 overflow-hidden rounded-full border-2 bg-white dark:bg-slate-800`}
+        style={{
+          borderColor: color,
+          backgroundColor: `${color}18`,
+        }}
       >
-        <UserFaceGraphic face={face} />
+        <img
+          src={profile.avatarUrl}
+          alt={profile.name || 'Avatar de perfil'}
+          className="h-full w-full object-cover"
+        />
       </div>
     );
   }
 
   return (
     <div
-      className={`flex items-center justify-center font-bold text-white shrink-0 ${SIZE_CLASSES[size]} ${className}`}
-      style={{ backgroundColor: avatarColor }}
+      className={`${box} flex shrink-0 items-center justify-center rounded-full text-white`}
+      style={{backgroundColor: color}}
     >
-      {initials}
+      <User className={icon} />
     </div>
   );
 };

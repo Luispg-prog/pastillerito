@@ -1,7 +1,25 @@
-import {AppDataState} from '../types';
+import {AppDataState, EmergencyContact, Profile} from '../types';
 
 const STORAGE_KEY = 'pastillerito_state_v1';
 const THEME_KEY = 'pastillerito_theme_v1';
+
+export function getProfileEmergencyContacts(
+  profile: Pick<Profile, 'emergencyContacts' | 'emergencyContactName' | 'emergencyContactPhone'>
+): EmergencyContact[] {
+  if (Array.isArray(profile.emergencyContacts) && profile.emergencyContacts.length > 0) {
+    return profile.emergencyContacts.filter((c) => c.name.trim() || c.phone.trim());
+  }
+  if (profile.emergencyContactName?.trim() || profile.emergencyContactPhone?.trim()) {
+    return [
+      {
+        id: 'ec_primary',
+        name: profile.emergencyContactName?.trim() || '',
+        phone: profile.emergencyContactPhone?.trim() || '',
+      },
+    ];
+  }
+  return [];
+}
 
 export function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -35,6 +53,15 @@ export function createInitialData(): AppDataState {
         allergies: 'Penicilina',
         notes: 'Control hipertensión y perfil lipídico semestral.',
         accentColor: '#2563EB',
+        avatarUrl: '/avatars/pill_3.png',
+        emergencyContactName: 'Carlos Morales (Esposo)',
+        emergencyContactPhone: '+54 9 11 4555-0192',
+        emergencyContacts: [
+          {id: 'ec_1', name: 'Carlos Morales (Esposo)', phone: '+54 9 11 4555-0192'},
+          {id: 'ec_2', name: 'Guardia Clínica Norte', phone: '0800-555-0911'},
+        ],
+        healthInsurance: 'OSDE 210',
+        healthInsuranceNumber: '3104-8821-04',
       },
       {
         id: p2,
@@ -45,6 +72,14 @@ export function createInitialData(): AppDataState {
         allergies: 'Ninguna conocida',
         notes: 'Control pediátrico anual.',
         accentColor: '#059669',
+        avatarUrl: '/avatars/pill_1.png',
+        emergencyContactName: 'Elena Morales (Madre)',
+        emergencyContactPhone: '+54 9 11 4555-0148',
+        emergencyContacts: [
+          {id: 'ec_3', name: 'Elena Morales (Madre)', phone: '+54 9 11 4555-0148'},
+        ],
+        healthInsurance: 'OSDE 210',
+        healthInsuranceNumber: '3104-8821-05',
       },
     ],
     medications: [

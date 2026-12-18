@@ -1,188 +1,875 @@
-import React, {useState} from 'react';
-import {Plus, Trash2, User, X} from 'lucide-react';
-import {Profile} from '../types';
+import React, {useRef, useState} from 'react';
+import {Check, Edit3, Eye, ImagePlus, Phone, Plus, Trash2, User, X} from 'lucide-react';
+import {EmergencyContact, Profile} from '../types';
+import {createId, getProfileEmergencyContacts} from '../utils/storage';
+import {
+  PROFILE_AVATAR_PRESETS,
+  PROFILE_COLOR_PRESETS,
+  ProfileAvatar,
+} from './ProfileAvatar';
 
 interface ProfileModalProps {
   profiles: Profile[];
   activeProfileId: string;
+  initialViewProfileId?: string | null;
   onSelectProfile: (id: string) => void;
   onAddProfile: (profile: Omit<Profile, 'id'>) => void;
+  onUpdateProfile: (id: string, profile: Omit<Profile, 'id'>) => void;
   onDeleteProfile: (id: string) => void;
   onClose: () => void;
+}
+
+function calculateAgeYears(birthDate: string): number | null {
+  if (!birthDate) return null;
+  const dob = new Date(`${birthDate}T00:00:00`);
+  if (Number.isNaN(dob.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const monthDiff = today.getMonth() - dob.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+    age--;
+  }
+  return age >= 0 ? age : null;
+}
+
+async function resizeImageToDataUrl(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('No se pudo leer la imagen seleccionada.'));
+      el.src = objectUrl;
+    });
+
+    const targetSize = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = targetSize;
+    canvas.height = targetSize;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('No se pudo procesar la imagen.');
+
+    const minDim = Math.min(img.width, img.height);
+    const sx = (img.width - minDim) / 2;
+    const sy = (img.height - minDim) / 2;
+    ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, targetSize, targetSize);
+
+    return canvas.toDataURL('image/png');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({
   profiles,
   activeProfileId,
+  initialViewProfileId = null,
   onSelectProfile,
   onAddProfile,
+  onUpdateProfile,
   onDeleteProfile,
   onClose,
 }) => {
-  const [showAdd, setShowAdd] = useState(false);
+  const [formMode, setFormMode] = useState<'none' | 'view' | 'add' | 'edit'>(
+    initialViewProfileId ? 'view' : 'none'
+  );
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [viewingId, setViewingId] = useState<string | null>(initialViewProfileId);
   const [name, setName] = useState('');
   const [relationship, setRelationship] = useState('Familiar');
   const [birthDate, setBirthDate] = useState('');
   const [bloodType, setBloodType] = useState('');
   const [allergies, setAllergies] = useState('');
+  const [notes, setNotes] = useState('');
+  const [accentColor, setAccentColor] = useState('#2563EB');
+  const [avatarUrl, setAvatarUrl] = useState<string>('');
+  const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContact[]>([]);
+  const [healthInsurance, setHealthInsurance] = useState('');
+  const [healthInsuranceNumber, setHealthInsuranceNumber] = useState('');
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+
+  const customImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  const openViewPanel = (profile: Profile) => {
+    setEditingId(null);
+    setViewingId(profile.id);
+    setAvatarError(null);
+    setFormMode('view');
+  };
+
+  const openAddForm = () => {
+    setEditingId(null);
+    setViewingId(null);
+    setName('');
+    setRelationship('Familiar');
+    setBirthDate('');
+    setBloodType('');
+    setAllergies('');
+    setNotes('');
+    setAccentColor('#2563EB');
+    setAvatarUrl('/avatars/pill_1.png');
+    setEmergencyContacts([{id: createId('ec'), name: '', phone: ''}]);
+    setHealthInsurance('');
+    setHealthInsuranceNumber('');
+    setAvatarError(null);
+    setFormMode('add');
+  };
+
+  const openEditForm = (profile: Profile) => {
+    setViewingId(null);
+    setEditingId(profile.id);
+    setName(profile.name);
+    setRelationship(profile.relationship);
+    setBirthDate(profile.birthDate || '');
+    setBloodType(profile.bloodType || '');
+    setAllergies(profile.allergies || '');
+    setNotes(profile.notes || '');
+    setAccentColor(profile.accentColor || '#2563EB');
+    setAvatarUrl(profile.avatarUrl || '');
+    const existingContacts = getProfileEmergencyContacts(profile);
+    setEmergencyContacts(
+      existingContacts.length > 0
+        ? existingContacts.map((c) => ({...c}))
+        : [{id: createId('ec'), name: '', phone: ''}]
+    );
+    setHealthInsurance(profile.healthInsurance || '');
+    setHealthInsuranceNumber(profile.healthInsuranceNumber || '');
+    setAvatarError(null);
+    setFormMode('edit');
+  };
+
+  const addEmergencyContactRow = () => {
+    setEmergencyContacts((prev) => [...prev, {id: createId('ec'), name: '', phone: ''}]);
+  };
+
+  const updateEmergencyContactRow = (
+    id: string,
+    field: 'name' | 'phone',
+    value: string
+  ) => {
+    setEmergencyContacts((prev) =>
+      prev.map((c) => (c.id === id ? {...c, [field]: value} : c))
+    );
+  };
+
+  const removeEmergencyContactRow = (id: string) => {
+    setEmergencyContacts((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const closeForm = () => {
+    setFormMode('none');
+    setEditingId(null);
+    setViewingId(null);
+    setAvatarError(null);
+  };
+
+  const viewingProfile =
+    formMode === 'view' ? profiles.find((p) => p.id === viewingId) ?? null : null;
+
+  const handleCustomImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarError(null);
+    try {
+      const dataUrl = await resizeImageToDataUrl(file);
+      setAvatarUrl(dataUrl);
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : 'No se pudo cargar la imagen.');
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    onAddProfile({
+    const cleanedContacts: EmergencyContact[] = emergencyContacts
+      .map((c) => ({
+        id: c.id,
+        name: c.name.trim(),
+        phone: c.phone.trim(),
+      }))
+      .filter((c) => c.name || c.phone);
+
+    const payload: Omit<Profile, 'id'> = {
       name: name.trim(),
       relationship: relationship.trim() || 'Familiar',
       birthDate,
       bloodType: bloodType.trim(),
       allergies: allergies.trim(),
-      notes: '',
-      accentColor: '#2563EB',
-    });
-    setName('');
-    setBirthDate('');
-    setBloodType('');
-    setAllergies('');
-    setShowAdd(false);
+      notes: notes.trim(),
+      accentColor,
+      avatarUrl: avatarUrl || undefined,
+      emergencyContacts: cleanedContacts,
+      emergencyContactName: cleanedContacts[0]?.name || '',
+      emergencyContactPhone: cleanedContacts[0]?.phone || '',
+      healthInsurance: healthInsurance.trim(),
+      healthInsuranceNumber: healthInsuranceNumber.trim(),
+    };
+
+    if (formMode === 'edit' && editingId) {
+      onUpdateProfile(editingId, payload);
+    } else {
+      onAddProfile(payload);
+    }
+    closeForm();
   };
 
+  const isCustomUploadedAvatar =
+    Boolean(avatarUrl) && !PROFILE_AVATAR_PRESETS.some((p) => p.url === avatarUrl);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/70 sm:p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Perfiles de Pacientes"
+    >
+      <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
             Perfiles de Pacientes
           </h3>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Cerrar"
             className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-4 divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-          {profiles.map((p) => {
-            const active = p.id === activeProfileId;
-            return (
-              <div key={p.id} className="flex items-center justify-between gap-3 p-3.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectProfile(p.id);
-                    onClose();
-                  }}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+            {profiles.map((p) => {
+              const active = p.id === activeProfileId;
+              const isSelectedRow =
+                (formMode === 'edit' && editingId === p.id) ||
+                (formMode === 'view' && viewingId === p.id);
+              return (
+                <div
+                  key={p.id}
+                  className={`flex items-center justify-between gap-3 p-3.5 ${
+                    isSelectedRow ? 'bg-blue-50/50 dark:bg-blue-950/20' : ''
+                  }`}
                 >
-                  <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                      active
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectProfile(p.id);
+                      onClose();
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
                   >
-                    <User className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
-                      {p.name}
-                    </p>
-                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                      {p.relationship}
-                      {p.bloodType ? ` · ${p.bloodType}` : ''}
-                      {p.allergies ? ` · Alergias: ${p.allergies}` : ''}
-                    </p>
-                  </div>
-                </button>
-                <div className="flex shrink-0 items-center gap-2">
-                  {active && (
-                    <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                      Activo
-                    </span>
-                  )}
-                  {profiles.length > 1 && (
+                    <ProfileAvatar profile={p} size="md" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {p.name}
+                      </p>
+                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                        {p.relationship}
+                        {p.birthDate ? ` · ${p.birthDate}` : ''}
+                        {p.bloodType ? ` · ${p.bloodType}` : ''}
+                        {p.allergies ? ` · Alergias: ${p.allergies}` : ''}
+                      </p>
+                      {(p.healthInsurance || p.healthInsuranceNumber) && (
+                        <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-slate-300">
+                          Obra social:{' '}
+                          <span className="font-medium">
+                            {[p.healthInsurance, p.healthInsuranceNumber ? `N.º ${p.healthInsuranceNumber}` : '']
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        </p>
+                      )}
+                      {(() => {
+                        const rowContacts = getProfileEmergencyContacts(p);
+                        if (rowContacts.length === 0) return null;
+                        return (
+                          <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                            <Phone className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              {rowContacts.length === 1 ? 'Emergencia: ' : `Emergencias (${rowContacts.length}): `}
+                              {rowContacts
+                                .map((c) => [c.name, c.phone].filter(Boolean).join(' · '))
+                                .join(' / ')}
+                            </span>
+                          </p>
+                        );
+                      })()}
+                    </div>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {active && (
+                      <span
+                        className="mr-1 text-xs font-semibold"
+                        style={{color: p.accentColor || '#2563EB'}}
+                      >
+                        Activo
+                      </span>
+                    )}
                     <button
                       type="button"
-                      onClick={() => onDeleteProfile(p.id)}
-                      aria-label={`Eliminar perfil ${p.name}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                      onClick={() => openViewPanel(p)}
+                      aria-label={`Ver perfil ${p.name}`}
+                      title="Ver perfil"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Eye className="h-3.5 w-3.5" />
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => openEditForm(p)}
+                      aria-label={`Editar perfil ${p.name}`}
+                      title="Editar perfil"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </button>
+                    {profiles.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingId === p.id || viewingId === p.id) closeForm();
+                          onDeleteProfile(p.id);
+                        }}
+                        aria-label={`Eliminar perfil ${p.name}`}
+                        title="Eliminar perfil"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {formMode === 'none' ? (
+            <button
+              type="button"
+              onClick={openAddForm}
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Plus className="h-4 w-4" />
+              Agregar nuevo perfil
+            </button>
+          ) : formMode === 'view' && viewingProfile ? (
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+                <div className="flex items-center gap-3 min-w-0">
+                  <ProfileAvatar profile={viewingProfile} size="lg" />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h4 className="truncate text-base font-bold text-slate-900 dark:text-slate-100">
+                        {viewingProfile.name}
+                      </h4>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {viewingProfile.relationship}
+                      {viewingProfile.id === activeProfileId ? ' · Perfil activo' : ''}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeForm}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                >
+                  Cerrar vista
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Fecha de nacimiento
+                  </p>
+                  <p className="mt-1 font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                    {viewingProfile.birthDate || 'No especificada'}
+                    {(() => {
+                      const age = calculateAgeYears(viewingProfile.birthDate);
+                      return age !== null ? ` (${age} años)` : '';
+                    })()}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Grupo sanguíneo
+                  </p>
+                  <p className="mt-1 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    {viewingProfile.bloodType || 'No especificado'}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Alergias
+                  </p>
+                  <p className="mt-1 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    {viewingProfile.allergies || 'Ninguna registrada'}
+                  </p>
                 </div>
               </div>
-            );
-          })}
-        </div>
 
-        {!showAdd ? (
-          <button
-            type="button"
-            onClick={() => setShowAdd(true)}
-            className="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <Plus className="h-4 w-4" />
-            Agregar nuevo perfil
-          </button>
-        ) : (
-          <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Nombre completo *"
-                className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
-              />
-              <input
-                type="text"
-                value={relationship}
-                onChange={(e) => setRelationship(e.target.value)}
-                placeholder="Vínculo (Ej: Padre, Madre)"
-                className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
-              />
+              <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Obra social / N.º de afiliado
+                </p>
+                {viewingProfile.healthInsurance || viewingProfile.healthInsuranceNumber ? (
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      {viewingProfile.healthInsurance || 'Obra social'}
+                    </p>
+                    {viewingProfile.healthInsuranceNumber && (
+                      <p className="font-mono text-xs font-semibold tabular-nums text-blue-600 dark:text-blue-400">
+                        N.º {viewingProfile.healthInsuranceNumber}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Sin número de obra social cargado
+                  </p>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                {(() => {
+                  const viewContacts = getProfileEmergencyContacts(viewingProfile);
+                  return (
+                    <>
+                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Llamadas de emergencia ({viewContacts.length})
+                      </p>
+                      {viewContacts.length > 0 ? (
+                        <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+                          {viewContacts.map((contact) => (
+                            <li
+                              key={contact.id}
+                              className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                  {contact.name || 'Contacto de emergencia'}
+                                </p>
+                                {contact.phone && (
+                                  <p className="font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300">
+                                    {contact.phone}
+                                  </p>
+                                )}
+                              </div>
+                              {contact.phone && (
+                                <a
+                                  href={`tel:${contact.phone.replace(/[^\d+]/g, '')}`}
+                                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white hover:bg-rose-700 whitespace-nowrap"
+                                >
+                                  <Phone className="h-3.5 w-3.5" />
+                                  Llamar
+                                </a>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          Sin contactos de emergencia cargados
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+
+              {viewingProfile.notes && (
+                <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Notas / Antecedentes del perfil
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+                    {viewingProfile.notes}
+                  </p>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {viewingProfile.id !== activeProfileId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectProfile(viewingProfile.id);
+                      onClose();
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    Usar este perfil
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openEditForm(viewingProfile)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  Editar perfil
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                type="date"
-                value={birthDate}
-                onChange={(e) => setBirthDate(e.target.value)}
-                className="h-10 rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
-              />
-              <input
-                type="text"
-                value={bloodType}
-                onChange={(e) => setBloodType(e.target.value)}
-                placeholder="Grupo (O+)"
-                className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800"
-              />
-              <input
-                type="text"
-                value={allergies}
-                onChange={(e) => setAllergies(e.target.value)}
-                placeholder="Alergias"
-                className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAdd(false)}
-                className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold dark:border-slate-700"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="h-9 rounded-lg bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700"
-              >
-                Crear perfil
-              </button>
-            </div>
-          </form>
-        )}
+          ) : (
+            <form
+              onSubmit={handleSubmit}
+              className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50"
+            >
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+                <div className="flex items-center gap-3">
+                  <ProfileAvatar
+                    profile={{name: name || 'Perfil', accentColor, avatarUrl}}
+                    size="lg"
+                  />
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      {formMode === 'edit' ? 'Editar perfil de paciente' : 'Nuevo perfil de paciente'}
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Personaliza el ícono, color y datos médicos del paciente
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeForm}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                >
+                  Cancelar
+                </button>
+              </div>
+
+              {/* Avatar Picker */}
+              <div>
+                <label className="mb-2 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Ícono o imagen del perfil
+                </label>
+                <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+                  {PROFILE_AVATAR_PRESETS.map((preset) => {
+                    const selected = avatarUrl === preset.url;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setAvatarUrl(preset.url);
+                          setAvatarError(null);
+                        }}
+                        title={preset.label}
+                        className={`flex flex-col items-center gap-1 rounded-xl border p-1.5 transition-colors ${
+                          selected
+                            ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600 dark:border-blue-400 dark:bg-blue-950/40'
+                            : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        <img
+                          src={preset.url}
+                          alt={preset.label}
+                          className="h-11 w-11 rounded-full object-cover"
+                        />
+                        <span className="w-full truncate text-center text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                          {preset.label.split(' ')[1] || preset.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  {/* Classic User Icon */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAvatarUrl('');
+                      setAvatarError(null);
+                    }}
+                    title="Ícono clásico"
+                    className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-1.5 transition-colors ${
+                      !avatarUrl
+                        ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600 dark:border-blue-400 dark:bg-blue-950/40'
+                        : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <div
+                      className="flex h-11 w-11 items-center justify-center rounded-full text-white"
+                      style={{backgroundColor: accentColor}}
+                    >
+                      <User className="h-5 w-5" />
+                    </div>
+                    <span className="w-full truncate text-center text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                      Clásico
+                    </span>
+                  </button>
+
+                  {/* Upload custom photo */}
+                  <button
+                    type="button"
+                    onClick={() => customImageInputRef.current?.click()}
+                    title="Subir imagen propia"
+                    className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-1.5 transition-colors ${
+                      isCustomUploadedAvatar
+                        ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600 dark:border-blue-400 dark:bg-blue-950/40'
+                        : 'border-dashed border-slate-300 bg-white hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {isCustomUploadedAvatar ? (
+                      <img
+                        src={avatarUrl}
+                        alt="Imagen personalizada"
+                        className="h-11 w-11 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-200">
+                        <ImagePlus className="h-5 w-5" />
+                      </div>
+                    )}
+                    <span className="w-full truncate text-center text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                      Subir
+                    </span>
+                  </button>
+                </div>
+
+                <input
+                  ref={customImageInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleCustomImageUpload}
+                  className="hidden"
+                />
+
+                {avatarError && (
+                  <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+                    {avatarError}
+                  </p>
+                )}
+              </div>
+
+              {/* Accent Color Picker */}
+              <div>
+                <label className="mb-2 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Color del perfil
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {PROFILE_COLOR_PRESETS.map((c) => {
+                    const selected = accentColor.toLowerCase() === c.hex.toLowerCase();
+                    return (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        onClick={() => setAccentColor(c.hex)}
+                        aria-label={`Color ${c.label}`}
+                        title={c.label}
+                        className={`h-7 w-7 rounded-full border-2 transition-transform ${
+                          selected
+                            ? 'scale-110 border-slate-900 dark:border-white'
+                            : 'border-white shadow-sm dark:border-slate-800'
+                        }`}
+                        style={{backgroundColor: c.hex}}
+                      />
+                    );
+                  })}
+                  <label
+                    className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    title="Elegir otro color"
+                  >
+                    <input
+                      type="color"
+                      value={accentColor}
+                      onChange={(e) => setAccentColor(e.target.value)}
+                      className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                    />
+                    <span className="font-mono text-[10px] uppercase">{accentColor}</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Nombre completo *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Nombre completo *"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Vínculo / Parentesco
+                  </label>
+                  <input
+                    type="text"
+                    value={relationship}
+                    onChange={(e) => setRelationship(e.target.value)}
+                    placeholder="Ej: Titular, Padre, Madre"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Fecha de nacimiento
+                  </label>
+                  <input
+                    type="date"
+                    value={birthDate}
+                    onChange={(e) => setBirthDate(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Grupo sanguíneo
+                  </label>
+                  <input
+                    type="text"
+                    value={bloodType}
+                    onChange={(e) => setBloodType(e.target.value)}
+                    placeholder="Ej: O+"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Alergias
+                  </label>
+                  <input
+                    type="text"
+                    value={allergies}
+                    onChange={(e) => setAllergies(e.target.value)}
+                    placeholder="Ej: Penicilina"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Obra social / Prepaga
+                  </label>
+                  <input
+                    type="text"
+                    value={healthInsurance}
+                    onChange={(e) => setHealthInsurance(e.target.value)}
+                    placeholder="Ej: OSDE 210 / PAMI / IOMA"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Número de obra social / Afiliado
+                  </label>
+                  <input
+                    type="text"
+                    value={healthInsuranceNumber}
+                    onChange={(e) => setHealthInsuranceNumber(e.target.value)}
+                    placeholder="Ej: 3104-8821-04"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Contactos de llamada de emergencia
+                  </label>
+                  <button
+                    type="button"
+                    onClick={addEmergencyContactRow}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300 whitespace-nowrap"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Agregar otro número
+                  </button>
+                </div>
+
+                {emergencyContacts.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2.5 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
+                    Sin contactos de emergencia. Toca «Agregar otro número» para añadir uno.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {emergencyContacts.map((contact, idx) => (
+                      <div
+                        key={contact.id}
+                        className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-[1fr_1fr_auto] sm:items-center dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <input
+                          type="text"
+                          value={contact.name}
+                          onChange={(e) =>
+                            updateEmergencyContactRow(contact.id, 'name', e.target.value)
+                          }
+                          placeholder={`Contacto ${idx + 1} (Ej: Carlos Morales)`}
+                          className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+                        />
+                        <input
+                          type="tel"
+                          value={contact.phone}
+                          onChange={(e) =>
+                            updateEmergencyContactRow(contact.id, 'phone', e.target.value)
+                          }
+                          placeholder="Teléfono (Ej: +54 9 11 5555-1234)"
+                          className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeEmergencyContactRow(contact.id)}
+                          aria-label={`Quitar contacto de emergencia ${idx + 1}`}
+                          title="Quitar contacto"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center justify-self-end rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Notas / Antecedentes del perfil
+                </label>
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Observaciones médicas generales..."
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={closeForm}
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="h-9 rounded-lg bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  {formMode === 'edit' ? 'Guardar cambios' : 'Crear perfil'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
       </div>
     </div>
   );
