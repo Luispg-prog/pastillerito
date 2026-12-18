@@ -48,6 +48,9 @@ export interface Medication {
   dosePerIntake: number;
   scheduleTimes: string[];
   notes: string;
+  paused?: boolean;
+  alarmToneId?: AlarmToneId;
+  alarmCustomAudioId?: string;
   updatedAt: string;
 }
 
@@ -151,3 +154,26 @@ export interface BackupPayload {
     }
   >;
 }
+
+export type AlarmToneId =
+  | 'melodia_suave'
+  | 'campana_clasica'
+  | 'acorde_alegre'
+  | 'alerta_clinica'
+  | 'vals_matinal'
+  | 'carillon_cristal'
+  | 'fanfarria_energia'
+  | 'sirena_fuerte'
+  | 'custom';
+
+export interface AlarmSettings {
+  enabled: boolean;
+  toneId: AlarmToneId;
+  customAudioId?: string;
+  customAudioName?: string;
+  customAudioSize?: number;
+  volume: number;
+  snoozeMinutes: number;
+  useNotifications: boolean;
+}
+

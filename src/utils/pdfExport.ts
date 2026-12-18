@@ -88,8 +88,8 @@ export function exportMedicationsPdf(profile: Profile, medications: Medication[]
     med.dosage,
     `${med.stock} ${med.unit}`,
     `${med.dosePerIntake} ${med.unit}`,
-    med.scheduleTimes.join(', ') || 'Según necesidad',
-    med.stock <= med.minStock ? 'Stock bajo' : 'Normal',
+    med.paused ? 'En pausa' : med.scheduleTimes.join(', ') || 'Según necesidad',
+    med.paused ? 'En pausa' : med.stock <= med.minStock ? 'Stock bajo' : 'Normal',
   ]);
 
   autoTable(doc, {

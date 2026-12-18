@@ -1,6 +1,8 @@
 const DB_NAME = 'PastilleritoFilesDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_FILES = 'clinicalFiles';
+const STORE_ALARM_AUDIO = 'alarmAudio';
+const CUSTOM_ALARM_AUDIO_ID = 'custom_alarm_audio';
 const INTERNAL_FOLDER_KEY = 'pastillerito_internal_folder_v2';
 
 export const DEFAULT_INTERNAL_FOLDER = 'adjuntos';
@@ -10,6 +12,17 @@ export interface StoredFileRecord {
   blob: Blob;
   fileName: string;
   filePath: string;
+  mimeType: string;
+  size: number;
+  savedAt: string;
+}
+
+export interface StoredAlarmAudioRecord {
+  id: string;
+  sourceType?: 'file' | 'url';
+  blob?: Blob;
+  sourceUrl?: string;
+  fileName: string;
   mimeType: string;
   size: number;
   savedAt: string;
@@ -126,6 +139,9 @@ function openDatabase(): Promise<IDBDatabase> {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_FILES)) {
         db.createObjectStore(STORE_FILES, {keyPath: 'id'});
+      }
+      if (!db.objectStoreNames.contains(STORE_ALARM_AUDIO)) {
+        db.createObjectStore(STORE_ALARM_AUDIO, {keyPath: 'id'});
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -273,3 +289,125 @@ export function formatFileSize(bytes: number): string {
   const value = bytes / Math.pow(1024, idx);
   return `${value < 10 && idx > 0 ? value.toFixed(1) : Math.round(value)} ${units[idx]}`;
 }
+
+export async function saveCustomAlarmAudio(
+  blob: Blob,
+  fileName: string,
+  mimeType: string,
+  id?: string
+): Promise<StoredAlarmAudioRecord> {
+  const db = await openDatabase();
+  const trackId = id || `track_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const record: StoredAlarmAudioRecord = {
+    id: trackId,
+    sourceType: 'file',
+    blob,
+    fileName,
+    mimeType: mimeType || blob.type || 'audio/mpeg',
+    size: blob.size,
+    savedAt: new Date().toISOString(),
+  };
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_ALARM_AUDIO, 'readwrite');
+    const store = tx.objectStore(STORE_ALARM_AUDIO);
+    store.put(record);
+    tx.oncomplete = () => {
+      db.close();
+      resolve(record);
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('No se pudo guardar el audio de alarma.'));
+    };
+  });
+}
+
+export async function saveCustomAlarmUrl(
+  sourceUrl: string,
+  fileName: string
+): Promise<StoredAlarmAudioRecord> {
+  const db = await openDatabase();
+  const trackId = `url_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const record: StoredAlarmAudioRecord = {
+    id: trackId,
+    sourceType: 'url',
+    sourceUrl,
+    fileName,
+    mimeType: 'audio/mpeg',
+    size: 0,
+    savedAt: new Date().toISOString(),
+  };
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_ALARM_AUDIO, 'readwrite');
+    const store = tx.objectStore(STORE_ALARM_AUDIO);
+    store.put(record);
+    tx.oncomplete = () => {
+      db.close();
+      resolve(record);
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('No se pudo guardar el enlace MP3.'));
+    };
+  });
+}
+
+export async function listCustomAlarmAudios(): Promise<StoredAlarmAudioRecord[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_ALARM_AUDIO, 'readonly');
+    const store = tx.objectStore(STORE_ALARM_AUDIO);
+    const req = store.getAll();
+    req.onsuccess = () => {
+      db.close();
+      const rows = (req.result as StoredAlarmAudioRecord[] | undefined) ?? [];
+      resolve(rows.sort((a, b) => b.savedAt.localeCompare(a.savedAt)));
+    };
+    req.onerror = () => {
+      db.close();
+      reject(req.error ?? new Error('No se pudo leer la lista de música guardada.'));
+    };
+  });
+}
+
+export async function getCustomAlarmAudio(id?: string): Promise<StoredAlarmAudioRecord | null> {
+  const db = await openDatabase();
+  const lookupId = id || CUSTOM_ALARM_AUDIO_ID;
+  const direct = await new Promise<StoredAlarmAudioRecord | null>((resolve, reject) => {
+    const tx = db.transaction(STORE_ALARM_AUDIO, 'readonly');
+    const store = tx.objectStore(STORE_ALARM_AUDIO);
+    const req = store.get(lookupId);
+    req.onsuccess = () => {
+      db.close();
+      resolve((req.result as StoredAlarmAudioRecord | undefined) ?? null);
+    };
+    req.onerror = () => {
+      db.close();
+      reject(req.error ?? new Error('No se pudo leer el audio personalizado.'));
+    };
+  });
+  if (direct) return direct;
+  if (id) return null;
+  const all = await listCustomAlarmAudios();
+  return all[0] ?? null;
+}
+
+export async function deleteCustomAlarmAudio(id?: string): Promise<void> {
+  const db = await openDatabase();
+  const targetId = id || CUSTOM_ALARM_AUDIO_ID;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_ALARM_AUDIO, 'readwrite');
+    const store = tx.objectStore(STORE_ALARM_AUDIO);
+    store.delete(targetId);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('No se pudo eliminar el audio personalizado.'));
+    };
+  });
+}
+
+

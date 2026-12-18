@@ -1,7 +1,17 @@
-import {AppDataState, EmergencyContact, PatientPathology, Profile} from '../types';
+import {AlarmSettings, AppDataState, EmergencyContact, PatientPathology, Profile} from '../types';
 
 const STORAGE_KEY = 'pastillerito_state_v1';
 const THEME_KEY = 'pastillerito_theme_v1';
+const ALARM_SETTINGS_KEY = 'pastillerito_alarm_settings_v1';
+const ALARM_FIRED_KEY = 'pastillerito_alarm_fired_v1';
+
+export const DEFAULT_ALARM_SETTINGS: AlarmSettings = {
+  enabled: true,
+  toneId: 'melodia_suave',
+  volume: 1.25,
+  snoozeMinutes: 10,
+  useNotifications: false,
+};
 
 export function getProfileEmergencyContacts(
   profile: Pick<Profile, 'emergencyContacts' | 'emergencyContactName' | 'emergencyContactPhone'>
@@ -298,3 +308,103 @@ export function saveTheme(theme: 'light' | 'dark'): void {
     // Ignore storage access errors
   }
 }
+
+export function loadAlarmSettings(): AlarmSettings {
+  try {
+    const raw = localStorage.getItem(ALARM_SETTINGS_KEY);
+    if (!raw) return DEFAULT_ALARM_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<AlarmSettings>;
+    const validToneIds = new Set([
+      'melodia_suave',
+      'campana_clasica',
+      'acorde_alegre',
+      'alerta_clinica',
+      'vals_matinal',
+      'carillon_cristal',
+      'fanfarria_energia',
+      'sirena_fuerte',
+      'custom',
+    ]);
+    return {
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_ALARM_SETTINGS.enabled,
+      toneId:
+        parsed.toneId && validToneIds.has(parsed.toneId)
+          ? parsed.toneId
+          : DEFAULT_ALARM_SETTINGS.toneId,
+      customAudioId:
+        typeof parsed.customAudioId === 'string' ? parsed.customAudioId : undefined,
+      customAudioName:
+        typeof parsed.customAudioName === 'string' ? parsed.customAudioName : undefined,
+      customAudioSize:
+        typeof parsed.customAudioSize === 'number' ? parsed.customAudioSize : undefined,
+      volume:
+        typeof parsed.volume === 'number' && parsed.volume >= 0.1 && parsed.volume <= 2
+          ? parsed.volume
+          : DEFAULT_ALARM_SETTINGS.volume,
+      snoozeMinutes:
+        typeof parsed.snoozeMinutes === 'number' &&
+        parsed.snoozeMinutes >= 1 &&
+        parsed.snoozeMinutes <= 60
+          ? parsed.snoozeMinutes
+          : DEFAULT_ALARM_SETTINGS.snoozeMinutes,
+      useNotifications:
+        typeof parsed.useNotifications === 'boolean'
+          ? parsed.useNotifications
+          : DEFAULT_ALARM_SETTINGS.useNotifications,
+    };
+  } catch {
+    return DEFAULT_ALARM_SETTINGS;
+  }
+}
+
+export function saveAlarmSettings(settings: AlarmSettings): void {
+  try {
+    localStorage.setItem(ALARM_SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export function normalizeScheduleTime(raw: string): string | null {
+  const match = raw.trim().match(/^(\d{1,2})[:.](\d{2})/);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (Number.isNaN(hour) || Number.isNaN(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    return null;
+  }
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+export function getCurrentTimeHHMM(date = new Date()): string {
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function loadFiredAlarmsToday(todayIso = getTodayIsoDate()): Set<string> {
+  try {
+    const raw = localStorage.getItem(ALARM_FIRED_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    const prefix = `${todayIso}|`;
+    return new Set(parsed.filter((item): item is string => typeof item === 'string' && item.startsWith(prefix)));
+  } catch {
+    return new Set();
+  }
+}
+
+export function markAlarmsFiredToday(keys: string[], todayIso = getTodayIsoDate()): void {
+  if (keys.length === 0) return;
+  try {
+    const current = loadFiredAlarmsToday(todayIso);
+    for (const k of keys) {
+      current.add(k);
+    }
+    localStorage.setItem(ALARM_FIRED_KEY, JSON.stringify(Array.from(current)));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+

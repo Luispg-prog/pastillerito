@@ -101,6 +101,16 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
           'Cuando compres una nueva caja o frasco, pulsa "Reponer" e indica cuántas unidades sumar. Si el stock iguala o baja de la alerta mínima, el medicamento pasa a estado "Stock bajo" o "Sin stock" y aparece en el filtro "Reponer".',
       },
       {
+        title: 'Pausar o reanudar un medicamento',
+        detail:
+          'Si suspendiste temporalmente un medicamento pero quieres conservar su stock guardado, pulsa "Pausar" en su tarjeta. Mientras esté en pausa no aparecerá en la vista ni en el panel de "Tomas diarias" ni generará alertas de stock bajo; puedes volver a activarlo en cualquier momento con "Reanudar".',
+      },
+      {
+        title: 'Alarma sonora y música personalizada',
+        detail:
+          'Al llegar la hora programada de cualquier medicamento activo, suena la alarma con un aviso para registrar la toma, posponer o detener. Desde "Alarma y música" (o el botón "Alarma activa" en la barra superior) puedes elegir entre varias melodías integradas o subir tu propia canción o sonido MP3/WAV/M4A.',
+      },
+      {
         title: 'Buscar, editar y exportar a PDF',
         detail:
           'Usa el buscador para filtrar por nombre comercial, droga o notas. También puedes modificar datos con el botón de edición, eliminar registros o pulsar "Exportar PDF" para obtener un listado impreso actualizado.',

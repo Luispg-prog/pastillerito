@@ -1,5 +1,7 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
+  Bell,
+  BellOff,
   BookOpen,
   Calculator,
   Calendar,
@@ -14,6 +16,8 @@ import {
   Sun,
   WifiOff,
 } from 'lucide-react';
+import {AlarmRingingModal} from './components/AlarmRingingModal';
+import {AlarmSettingsModal} from './components/AlarmSettingsModal';
 import {BackupModal} from './components/BackupModal';
 import {CalculatorsView} from './components/CalculatorsView';
 import {CalendarView} from './components/CalendarView';
@@ -28,6 +32,7 @@ import {TreatmentsView} from './components/TreatmentsView';
 import {ManualQuickAction, UserManualModal} from './components/UserManualModal';
 import {useOnlineStatus} from './hooks/usePWAInstall';
 import {
+  AlarmSettings,
   AppDataState,
   CalendarEvent,
   ClinicalEntry,
@@ -37,13 +42,30 @@ import {
   Treatment,
   TreatmentStatus,
 } from './types';
-import {deleteAttachmentBlob, saveAttachmentBlob} from './utils/fileDb';
+import {
+  getToneLabel,
+  startAlarmPlayback,
+  stopAlarmPlayback,
+  unlockAlarmAudio,
+} from './utils/alarmAudio';
+import {
+  deleteAttachmentBlob,
+  getCustomAlarmAudio,
+  saveAttachmentBlob,
+} from './utils/fileDb';
 import {
   createId,
+  getCurrentTimeHHMM,
   getProfileEmergencyContacts,
   getProfilePathologies,
+  getTodayIsoDate,
+  loadAlarmSettings,
   loadAppData,
+  loadFiredAlarmsToday,
   loadTheme,
+  markAlarmsFiredToday,
+  normalizeScheduleTime,
+  saveAlarmSettings,
   saveAppData,
   saveTheme,
 } from './utils/storage';
@@ -76,6 +98,21 @@ export default function App() {
   const [profileViewTargetId, setProfileViewTargetId] = useState<string | null>(null);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [manualModalOpen, setManualModalOpen] = useState(false);
+
+  // Alarm state
+  const [alarmSettings, setAlarmSettings] = useState<AlarmSettings>(() => loadAlarmSettings());
+  const [alarmModalOpen, setAlarmModalOpen] = useState(false);
+  const [ringingAlarm, setRingingAlarm] = useState<{
+    scheduledTime: string;
+    medIds: string[];
+    toneId: AlarmSettings['toneId'];
+    customAudioId?: string;
+    toneLabel: string;
+  } | null>(null);
+  const [snoozedAlarms, setSnoozedAlarms] = useState<
+    {medId: string; scheduledTime: string; triggerAt: number}[]
+  >([]);
+  const [alarmSoundPlaying, setAlarmSoundPlaying] = useState(false);
 
   useEffect(() => {
     saveAppData(state);
@@ -127,11 +164,185 @@ export default function App() {
     [state.calendarEvents, activeProfile.id]
   );
 
+  // Persist alarm settings and keep browser audio unlocked on user gesture
+  useEffect(() => {
+    saveAlarmSettings(alarmSettings);
+  }, [alarmSettings]);
+
+  useEffect(() => {
+    const unlock = () => {
+      void unlockAlarmAudio();
+    };
+    window.addEventListener('pointerdown', unlock, {passive: true});
+    window.addEventListener('keydown', unlock, {passive: true});
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      stopAlarmPlayback();
+    };
+  }, []);
+
+  const triggerRingingBatch = useCallback(
+    async (dueMedIds: string[], scheduledTime: string, settingsSnapshot: AlarmSettings) => {
+      if (dueMedIds.length === 0) return;
+
+      const medsInBatch = dueMedIds
+        .map((id) => state.medications.find((m) => m.id === id))
+        .filter((m): m is Medication => Boolean(m));
+      const medOverride = medsInBatch.find((m) => Boolean(m.alarmToneId));
+      const resolvedToneId = medOverride?.alarmToneId ?? settingsSnapshot.toneId;
+      const resolvedCustomAudioId = medOverride?.alarmToneId
+        ? medOverride.alarmCustomAudioId
+        : settingsSnapshot.customAudioId;
+
+      let resolvedToneLabel = getToneLabel(
+        resolvedToneId,
+        resolvedToneId === 'custom' && !medOverride
+          ? settingsSnapshot.customAudioName
+          : undefined
+      );
+      if (resolvedToneId === 'custom') {
+        try {
+          const track = await getCustomAlarmAudio(resolvedCustomAudioId);
+          if (track) {
+            resolvedToneLabel = getToneLabel('custom', track.fileName);
+          }
+        } catch {
+          // Keep default label
+        }
+      }
+
+      setRingingAlarm((prev) => {
+        const merged = prev
+          ? Array.from(new Set([...prev.medIds, ...dueMedIds]))
+          : dueMedIds;
+        return {
+          scheduledTime: prev?.scheduledTime || scheduledTime,
+          medIds: merged,
+          toneId: prev?.toneId ?? resolvedToneId,
+          customAudioId: prev?.toneId ? prev.customAudioId : resolvedCustomAudioId,
+          toneLabel: prev?.toneLabel ?? resolvedToneLabel,
+        };
+      });
+
+      const playbackRes = await startAlarmPlayback(
+        resolvedToneId,
+        settingsSnapshot.volume,
+        true,
+        undefined,
+        resolvedCustomAudioId
+      );
+      setAlarmSoundPlaying(playbackRes.playing);
+
+      if (
+        settingsSnapshot.useNotifications &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          const medNames = medsInBatch.map((m) => m.name).join(', ');
+          new Notification(`Pastillerito · ${scheduledTime} hs`, {
+            body: medNames
+              ? `Hora de tomar: ${medNames} (${activeProfile.name})`
+              : `Hora de tomar tu medicamento (${activeProfile.name})`,
+            icon: '/logo.png',
+            tag: `pastillerito_${activeProfile.id}_${scheduledTime}`,
+          });
+        } catch {
+          // Ignore Notification constructor failures inside restricted frames
+        }
+      }
+    },
+    [activeProfile.id, activeProfile.name, state.medications]
+  );
+
+  // Check scheduled intake times & snoozes every 1.5 seconds and on tab focus
+  useEffect(() => {
+    if (!alarmSettings.enabled) return;
+
+    const checkAlarms = () => {
+      const nowMs = Date.now();
+      const todayIso = getTodayIsoDate();
+      const currentHHMM = getCurrentTimeHHMM();
+      const firedToday = loadFiredAlarmsToday(todayIso);
+
+      const dueMedIds: string[] = [];
+      let labelTime = currentHHMM;
+
+      // 1. Check expired snoozes
+      const dueSnoozes = snoozedAlarms.filter((s) => s.triggerAt <= nowMs);
+      if (dueSnoozes.length > 0) {
+        for (const s of dueSnoozes) {
+          const med = profileMeds.find((m) => m.id === s.medId && !m.paused);
+          if (med) {
+            dueMedIds.push(med.id);
+            labelTime = s.scheduledTime;
+          }
+        }
+        setSnoozedAlarms((prev) => prev.filter((s) => s.triggerAt > nowMs));
+      }
+
+      // 2. Check active medication schedule times matching current HH:MM
+      const keysToMark: string[] = [];
+      for (const med of profileMeds) {
+        if (med.paused) continue;
+        const matchesNow = med.scheduleTimes.some(
+          (t) => normalizeScheduleTime(t) === currentHHMM
+        );
+        if (!matchesNow) continue;
+        const firedKey = `${todayIso}|${activeProfile.id}|${currentHHMM}|${med.id}`;
+        if (!firedToday.has(firedKey)) {
+          keysToMark.push(firedKey);
+          if (!dueMedIds.includes(med.id)) {
+            dueMedIds.push(med.id);
+          }
+        }
+      }
+
+      if (keysToMark.length > 0) {
+        markAlarmsFiredToday(keysToMark, todayIso);
+      }
+
+      if (dueMedIds.length > 0) {
+        void triggerRingingBatch(dueMedIds, labelTime, alarmSettings);
+      }
+    };
+
+    checkAlarms();
+    const intervalId = window.setInterval(checkAlarms, 1500);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkAlarms();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', checkAlarms);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', checkAlarms);
+    };
+  }, [
+    activeProfile.id,
+    alarmSettings,
+    profileMeds,
+    snoozedAlarms,
+    triggerRingingBatch,
+  ]);
+
+  const ringingMeds = useMemo(() => {
+    if (!ringingAlarm) return [];
+    return ringingAlarm.medIds
+      .map((id) => profileMeds.find((m) => m.id === id))
+      .filter((m): m is Medication => Boolean(m));
+  }, [profileMeds, ringingAlarm]);
+
   // Medication handlers
   const handleLogIntake = (medicationId: string) => {
     setState((prev) => {
       const med = prev.medications.find((m) => m.id === medicationId);
-      if (!med || med.stock < med.dosePerIntake) return prev;
+      if (!med || med.paused || med.stock < med.dosePerIntake) return prev;
       const nextStock = Number((med.stock - med.dosePerIntake).toFixed(2));
       return {
         ...prev,
@@ -207,6 +418,16 @@ export default function App() {
     setState((prev) => ({
       ...prev,
       medications: prev.medications.filter((m) => m.id !== medId),
+    }));
+  };
+
+  const handleTogglePauseMedication = (medId: string) => {
+    const now = new Date().toISOString();
+    setState((prev) => ({
+      ...prev,
+      medications: prev.medications.map((m) =>
+        m.id === medId ? {...m, paused: !m.paused, updatedAt: now} : m
+      ),
     }));
   };
 
@@ -395,6 +616,76 @@ export default function App() {
     }
   };
 
+  // Ringing alarm actions
+  const stopAndClearRinging = () => {
+    stopAlarmPlayback();
+    setAlarmSoundPlaying(false);
+    setRingingAlarm(null);
+  };
+
+  const handleAlarmTakeSingle = (medId: string) => {
+    handleLogIntake(medId);
+    setRingingAlarm((prev) => {
+      if (!prev) return null;
+      const remaining = prev.medIds.filter((id) => id !== medId);
+      if (remaining.length === 0) {
+        stopAlarmPlayback();
+        setAlarmSoundPlaying(false);
+        return null;
+      }
+      return {...prev, medIds: remaining};
+    });
+  };
+
+  const handleAlarmTakeAll = () => {
+    for (const med of ringingMeds) {
+      if (!med.paused && med.stock >= med.dosePerIntake) {
+        handleLogIntake(med.id);
+      }
+    }
+    stopAndClearRinging();
+  };
+
+  const handleAlarmSnooze = () => {
+    if (!ringingAlarm) return;
+    const triggerAt = Date.now() + alarmSettings.snoozeMinutes * 60 * 1000;
+    setSnoozedAlarms((prev) => [
+      ...prev,
+      ...ringingAlarm.medIds.map((medId) => ({
+        medId,
+        scheduledTime: ringingAlarm.scheduledTime,
+        triggerAt,
+      })),
+    ]);
+    stopAndClearRinging();
+  };
+
+  const handleToggleAlarmMute = async () => {
+    if (alarmSoundPlaying) {
+      stopAlarmPlayback();
+      setAlarmSoundPlaying(false);
+    } else {
+      const toneToPlay = ringingAlarm?.toneId ?? alarmSettings.toneId;
+      const customIdToPlay = ringingAlarm
+        ? ringingAlarm.customAudioId
+        : alarmSettings.customAudioId;
+      const res = await startAlarmPlayback(
+        toneToPlay,
+        alarmSettings.volume,
+        true,
+        undefined,
+        customIdToPlay
+      );
+      setAlarmSoundPlaying(res.playing);
+    }
+  };
+
+  const handleTestRingingModal = () => {
+    const candidate = profileMeds.find((m) => !m.paused) ?? profileMeds[0];
+    if (!candidate) return;
+    void triggerRingingBatch([candidate.id], getCurrentTimeHHMM(), alarmSettings);
+  };
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 dark:bg-[#090D16] dark:text-slate-100 pb-20 md:pb-10">
       {/* Top Bar Contract: [Logo + Brand title] — [5 nav links] — [1 primary action] */}
@@ -546,6 +837,19 @@ export default function App() {
             <PWAInstallButton />
             <button
               type="button"
+              onClick={() => setAlarmModalOpen(true)}
+              title={`Sonido actual: ${getToneLabel(alarmSettings.toneId, alarmSettings.customAudioName)}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
+            >
+              {alarmSettings.enabled ? (
+                <Bell className="h-3.5 w-3.5" />
+              ) : (
+                <BellOff className="h-3.5 w-3.5" />
+              )}
+              <span>{alarmSettings.enabled ? 'Alarma activa' : 'Alarma apagada'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setManualModalOpen(true)}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
             >
@@ -579,10 +883,13 @@ export default function App() {
             profile={activeProfile}
             medications={profileMeds}
             intakeLogs={profileIntakes}
+            alarmSettings={alarmSettings}
+            onOpenAlarmSettings={() => setAlarmModalOpen(true)}
             onLogIntake={handleLogIntake}
             onRestock={handleRestock}
             onSaveMedication={handleSaveMedication}
             onDeleteMedication={handleDeleteMedication}
+            onTogglePause={handleTogglePauseMedication}
           />
         )}
 
@@ -724,6 +1031,33 @@ export default function App() {
         <UserManualModal
           onClose={() => setManualModalOpen(false)}
           onAction={handleManualQuickAction}
+        />
+      )}
+
+      {alarmModalOpen && (
+        <AlarmSettingsModal
+          settings={alarmSettings}
+          onSave={(next) => setAlarmSettings(next)}
+          onTestRingingModal={
+            profileMeds.length > 0 ? handleTestRingingModal : undefined
+          }
+          onClose={() => setAlarmModalOpen(false)}
+        />
+      )}
+
+      {ringingAlarm && ringingMeds.length > 0 && (
+        <AlarmRingingModal
+          profile={activeProfile}
+          scheduledTime={ringingAlarm.scheduledTime}
+          medications={ringingMeds}
+          alarmSettings={alarmSettings}
+          activeToneLabel={ringingAlarm.toneLabel}
+          isSoundPlaying={alarmSoundPlaying}
+          onToggleMute={() => void handleToggleAlarmMute()}
+          onTakeSingle={handleAlarmTakeSingle}
+          onTakeAll={handleAlarmTakeAll}
+          onSnooze={handleAlarmSnooze}
+          onDismiss={stopAndClearRinging}
         />
       )}
     </div>
