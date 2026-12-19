@@ -383,6 +383,11 @@ export async function startAlarmPlayback(
         }
 
         await audio.play();
+        if (gen !== playbackGeneration) {
+          audio.pause();
+          audio.currentTime = 0;
+          return {fallbackUsed: false, blocked: false, playing: false};
+        }
         return {fallbackUsed: false, blocked: false, playing: true};
       } catch {
         stopAlarmPlayback();
@@ -412,6 +417,11 @@ export async function startAlarmPlayback(
         }
 
         await audio.play();
+        if (gen !== playbackGeneration) {
+          audio.pause();
+          audio.currentTime = 0;
+          return {fallbackUsed: false, blocked: false, playing: false};
+        }
         return {fallbackUsed: false, blocked: false, playing: true};
       } catch {
         stopAlarmPlayback();

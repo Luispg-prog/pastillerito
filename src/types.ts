@@ -35,6 +35,35 @@ export interface Profile {
   pathologies?: PatientPathology[];
 }
 
+export interface MedicationBatch {
+  id: string;
+  lotNumber: string;
+  initialQuantity: number;
+  remainingQuantity: number;
+  expirationDate: string;
+  addedAt: string;
+  notes?: string;
+}
+
+export type MedicationBatchEventType =
+  | 'alta'
+  | 'reposicion'
+  | 'consumo'
+  | 'ajuste'
+  | 'eliminado';
+
+export interface MedicationBatchEvent {
+  id: string;
+  batchId: string;
+  lotNumber: string;
+  expirationDate: string;
+  type: MedicationBatchEventType;
+  quantityDelta: number;
+  resultingQuantity: number;
+  occurredAt: string;
+  notes?: string;
+}
+
 export interface Medication {
   id: string;
   profileId: string;
@@ -51,6 +80,8 @@ export interface Medication {
   paused?: boolean;
   alarmToneId?: AlarmToneId;
   alarmCustomAudioId?: string;
+  batches?: MedicationBatch[];
+  batchHistory?: MedicationBatchEvent[];
   updatedAt: string;
 }
 
@@ -116,7 +147,7 @@ export interface ClinicalEntry {
   updatedAt: string;
 }
 
-export type CalendarEventCategory = 'cita' | 'estudio' | 'renovacion' | 'control';
+export type CalendarEventCategory = 'cita' | 'estudio' | 'renovacion' | 'control' | 'farmacia';
 
 export interface CalendarEvent {
   id: string;
@@ -128,6 +159,10 @@ export interface CalendarEvent {
   location: string;
   notes: string;
   completed: boolean;
+  alarmEnabled?: boolean;
+  alarmDaysBefore?: number;
+  alarmToneId?: AlarmToneId;
+  alarmCustomAudioId?: string;
 }
 
 export interface AppDataState {

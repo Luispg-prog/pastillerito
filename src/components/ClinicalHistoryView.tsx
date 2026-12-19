@@ -1,6 +1,7 @@
 import React, {useMemo, useState} from 'react';
 import {
   Check,
+  ChevronDown,
   Copy,
   Download,
   Edit3,
@@ -68,6 +69,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
   const [viewMode, setViewMode] = useState<'entradas' | 'carpeta'>('entradas');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'todos' | ClinicalEntryType>('todos');
+  const [mobileFilterMenuOpen, setMobileFilterMenuOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -189,11 +191,11 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
       {/* View Switcher + Filter & Search Toolbar */}
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 self-start dark:bg-slate-800">
+          <div className="flex w-full flex-col gap-1 rounded-xl bg-slate-100 p-1 sm:w-auto sm:flex-row sm:items-center sm:self-start dark:bg-slate-800">
             <button
               type="button"
               onClick={() => setViewMode('entradas')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap sm:w-auto sm:justify-start sm:py-1.5 ${
                 viewMode === 'entradas'
                   ? 'bg-blue-600 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
@@ -205,7 +207,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('carpeta')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap sm:w-auto sm:justify-start sm:py-1.5 ${
                 viewMode === 'carpeta'
                   ? 'bg-blue-600 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
@@ -223,32 +225,92 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar estudio, médico, protocolo o ruta de archivo..."
-              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
             />
           </div>
         </div>
 
-        {viewMode === 'entradas' && (
-          <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-            {FILTER_OPTIONS.map((opt) => {
-              const active = typeFilter === opt.value;
-              return (
+        {viewMode === 'entradas' && (() => {
+          const selectedOption =
+            FILTER_OPTIONS.find((opt) => opt.value === typeFilter) ?? FILTER_OPTIONS[0];
+          const getCount = (value: 'todos' | ClinicalEntryType) =>
+            value === 'todos'
+              ? entries.length
+              : entries.filter((entry) => entry.type === value).length;
+
+          return (
+            <>
+              {/* Mobile collapsible dropdown list */}
+              <div className="sm:hidden">
                 <button
-                  key={opt.value}
                   type="button"
-                  onClick={() => setTypeFilter(opt.value)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
+                  onClick={() => setMobileFilterMenuOpen((prev) => !prev)}
+                  aria-expanded={mobileFilterMenuOpen}
+                  className="flex h-10 w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700/70"
                 >
-                  {opt.label}
+                  <span>
+                    Categoría:{' '}
+                    <strong className="text-blue-600 dark:text-blue-400">
+                      {selectedOption.label} ({getCount(selectedOption.value)})
+                    </strong>
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 text-slate-500 transition-transform duration-200 ${
+                      mobileFilterMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
-              );
-            })}
-          </div>
-        )}
+
+                {mobileFilterMenuOpen && (
+                  <div className="mt-1.5 flex flex-col gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1.5 dark:border-slate-700 dark:bg-slate-800">
+                    {FILTER_OPTIONS.map((opt) => {
+                      const active = typeFilter === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            setTypeFilter(opt.value);
+                            setMobileFilterMenuOpen(false);
+                          }}
+                          className={`flex h-9 w-full items-center justify-between rounded-lg px-3 text-xs font-semibold transition-colors ${
+                            active
+                              ? 'bg-blue-600 text-white shadow-sm'
+                              : 'text-slate-700 hover:bg-slate-200/70 dark:text-slate-200 dark:hover:bg-slate-700/70'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          <span className="font-mono tabular-nums">({getCount(opt.value)})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop / tablet horizontal filter bar */}
+              <div className="hidden sm:flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                {FILTER_OPTIONS.map((opt) => {
+                  const active = typeFilter === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setTypeFilter(opt.value)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          );
+        })()}
       </div>
 
       {/* Mode 1: Archived Files View */}

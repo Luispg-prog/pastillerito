@@ -86,19 +86,24 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
       'Lleva el control exacto de cuántas unidades quedan de cada medicamento, registra cada toma con un clic y anticipa cuándo necesitas reponer o pedir una nueva receta.',
     steps: [
       {
-        title: 'Agregar un medicamento al stock',
+        title: 'Agregar un medicamento al stock y sus lotes',
         detail:
-          'Ingresa en la pestaña "Medicamentos" y pulsa "Nuevo medicamento". Completa el nombre comercial, principio activo/droga, dosis (ej. 50 mg), stock actual, alerta mínima, unidad (comp., cáps., mL), cantidad por toma, horarios separados por coma e indicaciones.',
+          'Ingresa en la pestaña "Medicamentos" y pulsa "Nuevo medicamento". Completa el nombre comercial, principio activo/droga, dosis (ej. 50 mg), unidad, cantidad por toma, horarios y alerta mínima. Puedes cargar uno o varios lotes con su número de lote, cantidad y fecha de vencimiento; el stock total se calcula automáticamente.',
+      },
+      {
+        title: 'Control de lotes, vencimientos e historial',
+        detail:
+          'Pulsa el botón "Lotes" en la tarjeta del medicamento para agregar nuevos lotes, revisar las fechas de vencimiento y consultar el historial completo de altas, reposiciones, consumos y ajustes. Al registrar una toma, se descuenta primero del lote con vencimiento más próximo.',
       },
       {
         title: 'Registrar una toma',
         detail:
-          'En la tarjeta del medicamento, pulsa "Registrar toma (-X)". El sistema descuenta automáticamente la dosis configurada del stock disponible y guarda la fecha y hora en el panel lateral "Últimas tomas registradas".',
+          'En la tarjeta del medicamento, pulsa "Registrar toma (-X)". El sistema descuenta automáticamente la dosis configurada del stock disponible (y del lote próximo a vencer) y guarda la fecha y hora en el panel lateral "Últimas tomas registradas".',
       },
       {
         title: 'Reponer unidades y controlar alertas',
         detail:
-          'Cuando compres una nueva caja o frasco, pulsa "Reponer" e indica cuántas unidades sumar. Si el stock iguala o baja de la alerta mínima, el medicamento pasa a estado "Stock bajo" o "Sin stock" y aparece en el filtro "Reponer".',
+          'Cuando compres una nueva caja o frasco, pulsa "Reponer", indica cuántas unidades sumar y, si deseas, registra el número de lote y fecha de vencimiento. Si el stock iguala o baja de la alerta mínima, el medicamento pasa a estado "Stock bajo" o "Sin stock" y aparece en el filtro "Reponer".',
       },
       {
         title: 'Pausar o reanudar un medicamento',
@@ -206,9 +211,9 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
           'Usa las flechas o el botón "Hoy" para moverte por el calendario. Cada casilla muestra la cantidad de eventos agendados ("ev.") y de entradas de historia clínica ("hc") registradas en esa fecha.',
       },
       {
-        title: 'Agendar un nuevo evento',
+        title: 'Agendar un nuevo evento y alarma anticipada',
         detail:
-          'Selecciona un día en la grilla y pulsa "Agendar evento" (o "Agregar" en el panel "Agenda del día"). Indica título, hora, categoría (Turno médico, Estudio, Renovar receta o Control) y lugar o centro.',
+          'Selecciona un día en la grilla y pulsa "Agendar evento" (o "Agregar" en el panel "Agenda del día"). Indica título, fecha, hora, categoría (Turno médico, Estudio, Renovar receta, Control o Farmacia), lugar y configura la alarma eligiendo cuántos días antes debe sonar y qué melodía o archivo MP3 reproducir.',
       },
       {
         title: 'Marcar realizados o eliminar',
@@ -226,20 +231,20 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
     id: 'calculadoras',
     number: '06',
     title: 'Calculadoras de Dosis y Stock',
-    subtitle: 'Autonomía, dosis por peso y conversión de jarabes',
+    subtitle: 'Cobertura de stock, simulación y conversión de jarabes',
     icon: Calculator,
     summary:
-      'Tres calculadoras rápidas para verificar cuánto dura un envase, revisar fraccionamientos por peso corporal y convertir miligramos a mililitros en suspensiones orales.',
+      'Herramientas rápidas para verificar cuántos días alcanza tu stock guardado, simular la duración de un envase y convertir miligramos a mililitros en suspensiones orales.',
     steps: [
       {
-        title: 'Duración de stock',
+        title: 'Días de medicación según tu stock guardado',
         detail:
-          'Ingresa las unidades disponibles, unidades por toma y tomas por día para obtener al instante cuántos días dura el envase y la fecha aproximada de agotamiento.',
+          'Ingresa la cantidad de días a cubrir para ver de inmediato el balance de todos tus medicamentos guardados y actualizar o sumar unidades al stock con un clic.',
       },
       {
-        title: 'Dosis por peso (mg/kg)',
+        title: 'Simulador individual de stock',
         detail:
-          'Ingresa el peso del paciente en kilogramos, la indicación en mg/kg/día y la cantidad de tomas diarias. Verás la dosis exacta por cada toma y el total diario en miligramos.',
+          'Ingresa las unidades disponibles, unidades por toma y tomas por día para obtener al instante cuántos días dura un envase y la fecha aproximada de agotamiento.',
       },
       {
         title: 'Conversor jarabe (mg → mL)',
@@ -359,7 +364,7 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({onClose, onActi
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar en el manual..."
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </div>
             <button

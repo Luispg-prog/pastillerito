@@ -1,4 +1,12 @@
-import {AlarmSettings, AppDataState, EmergencyContact, PatientPathology, Profile} from '../types';
+import {
+  AlarmSettings,
+  AppDataState,
+  EmergencyContact,
+  MedicationBatch,
+  MedicationBatchEvent,
+  PatientPathology,
+  Profile,
+} from '../types';
 
 const STORAGE_KEY = 'pastillerito_state_v1';
 const THEME_KEY = 'pastillerito_theme_v1';
@@ -38,6 +46,94 @@ export function getProfilePathologies(
   return profile.pathologies.filter((p) => p.name.trim() || p.diagnosedDate.trim());
 }
 
+export function formatMedicationTitle(med: {name: string; dosage?: string}): string {
+  const name = med.name.trim();
+  const dosage = (med.dosage || '').trim();
+  if (!dosage) return name;
+  const normalizedName = name.toLowerCase().replace(/\s+/g, ' ');
+  const normalizedDosage = dosage.toLowerCase().replace(/\s+/g, ' ');
+  if (normalizedName.includes(normalizedDosage)) {
+    return name;
+  }
+  return `${name} ${dosage}`;
+}
+
+export function sortBatchesFEFO(batches: MedicationBatch[]): MedicationBatch[] {
+  return [...batches].sort((a, b) => {
+    const aActive = a.remainingQuantity > 0;
+    const bActive = b.remainingQuantity > 0;
+    if (aActive !== bActive) return aActive ? -1 : 1;
+
+    const aExp = a.expirationDate.trim();
+    const bExp = b.expirationDate.trim();
+    if (aExp && bExp && aExp !== bExp) return aExp.localeCompare(bExp);
+    if (aExp && !bExp) return -1;
+    if (!aExp && bExp) return 1;
+    return a.addedAt.localeCompare(b.addedAt);
+  });
+}
+
+export type BatchExpirationStatus = 'expired' | 'expiring_soon' | 'ok' | 'none';
+
+export function getBatchExpirationStatus(
+  expirationDate: string,
+  todayIso = getTodayIsoDate()
+): BatchExpirationStatus {
+  const trimmed = expirationDate.trim();
+  if (!trimmed) return 'none';
+  if (trimmed < todayIso) return 'expired';
+  const todayMs = new Date(`${todayIso}T00:00:00`).getTime();
+  const expMs = new Date(`${trimmed}T00:00:00`).getTime();
+  if (Number.isNaN(todayMs) || Number.isNaN(expMs)) return 'none';
+  const diffDays = Math.ceil((expMs - todayMs) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 30) return 'expiring_soon';
+  return 'ok';
+}
+
+export function consumeFromBatches(
+  batches: MedicationBatch[],
+  amount: number,
+  occurredAt = new Date().toISOString()
+): {
+  nextBatches: MedicationBatch[];
+  consumedEvents: MedicationBatchEvent[];
+} {
+  let remainingToTake = amount;
+  const ordered = sortBatchesFEFO(batches);
+  const consumedEvents: MedicationBatchEvent[] = [];
+
+  const updatedMap = new Map<string, MedicationBatch>();
+  for (const batch of ordered) {
+    if (remainingToTake <= 0 || batch.remainingQuantity <= 0) {
+      updatedMap.set(batch.id, batch);
+      continue;
+    }
+    const takeFromThis = Number(Math.min(batch.remainingQuantity, remainingToTake).toFixed(2));
+    const nextQty = Number((batch.remainingQuantity - takeFromThis).toFixed(2));
+    remainingToTake = Number((remainingToTake - takeFromThis).toFixed(2));
+    updatedMap.set(batch.id, {
+      ...batch,
+      remainingQuantity: nextQty,
+    });
+    consumedEvents.push({
+      id: createId('lotev'),
+      batchId: batch.id,
+      lotNumber: batch.lotNumber || 'Sin lote',
+      expirationDate: batch.expirationDate || '',
+      type: 'consumo',
+      quantityDelta: -takeFromThis,
+      resultingQuantity: nextQty,
+      occurredAt,
+      notes: 'Toma registrada',
+    });
+  }
+
+  return {
+    nextBatches: batches.map((b) => updatedMap.get(b.id) ?? b),
+    consumedEvents,
+  };
+}
+
 export function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}_${crypto.randomUUID()}`;
@@ -51,6 +147,25 @@ export function getTodayIsoDate(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const match = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return isoDate;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + deltaDays);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function diffIsoDays(targetIso: string, fromIso = getTodayIsoDate()): number {
+  const a = targetIso.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const b = fromIso.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!a || !b) return 0;
+  const targetMs = new Date(Number(a[1]), Number(a[2]) - 1, Number(a[3])).getTime();
+  const fromMs = new Date(Number(b[1]), Number(b[2]) - 1, Number(b[3])).getTime();
+  return Math.round((targetMs - fromMs) / (1000 * 60 * 60 * 24));
 }
 
 export function createInitialData(): AppDataState {

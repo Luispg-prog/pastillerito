@@ -2,10 +2,13 @@ import React, {useMemo, useState} from 'react';
 import {
   AlertTriangle,
   Bell,
+  Calendar,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Edit3,
   FileDown,
+  Layers,
   Music,
   PackagePlus,
   Pause,
@@ -18,7 +21,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import {AlarmSettings, AlarmToneId, IntakeLog, Medication, Profile} from '../types';
+import {
+  AlarmSettings,
+  AlarmToneId,
+  IntakeLog,
+  Medication,
+  MedicationBatch,
+  Profile,
+} from '../types';
 import {
   ALARM_TONE_PRESETS,
   getToneLabel,
@@ -27,6 +37,19 @@ import {
 } from '../utils/alarmAudio';
 import {listCustomAlarmAudios, StoredAlarmAudioRecord} from '../utils/fileDb';
 import {exportMedicationsPdf} from '../utils/pdfExport';
+import {
+  createId,
+  formatMedicationTitle,
+  getBatchExpirationStatus,
+  sortBatchesFEFO,
+} from '../utils/storage';
+import {MedicationBatchesModal} from './MedicationBatchesModal';
+
+export interface RestockBatchInput {
+  lotNumber?: string;
+  expirationDate?: string;
+  notes?: string;
+}
 
 interface MedicationsViewProps {
   profile: Profile;
@@ -35,7 +58,11 @@ interface MedicationsViewProps {
   alarmSettings: AlarmSettings;
   onOpenAlarmSettings: () => void;
   onLogIntake: (medicationId: string) => void;
-  onRestock: (medicationId: string, amount: number) => void;
+  onRestock: (medicationId: string, amount: number, batch?: RestockBatchInput) => void;
+  onAddBatch: (
+    medicationId: string,
+    batch: {lotNumber: string; quantity: number; expirationDate: string; notes?: string}
+  ) => void;
   onSaveMedication: (med: Omit<Medication, 'id' | 'profileId' | 'updatedAt'>, editId?: string) => void;
   onDeleteMedication: (medId: string) => void;
   onTogglePause: (medId: string) => void;
@@ -49,16 +76,21 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
   onOpenAlarmSettings,
   onLogIntake,
   onRestock,
+  onAddBatch,
   onSaveMedication,
   onDeleteMedication,
   onTogglePause,
 }) => {
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'daily' | 'low' | 'paused'>('all');
+  const [mobileFilterMenuOpen, setMobileFilterMenuOpen] = useState(false);
   const [showMedModal, setShowMedModal] = useState(false);
   const [editingMed, setEditingMed] = useState<Medication | null>(null);
   const [restockTarget, setRestockTarget] = useState<Medication | null>(null);
   const [restockQty, setRestockQty] = useState('20');
+  const [restockLotNumber, setRestockLotNumber] = useState('');
+  const [restockLotExp, setRestockLotExp] = useState('');
+  const [batchesModalMedId, setBatchesModalMedId] = useState<string | null>(null);
 
   // Form state
   const [name, setName] = useState('');
@@ -75,6 +107,10 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
   const [medAlarmChoice, setMedAlarmChoice] = useState<string>('default');
   const [customTracks, setCustomTracks] = useState<StoredAlarmAudioRecord[]>([]);
   const [previewingMedTone, setPreviewingMedTone] = useState(false);
+  const [batchesDraft, setBatchesDraft] = useState<MedicationBatch[]>([]);
+  const [draftLotNumber, setDraftLotNumber] = useState('');
+  const [draftLotQty, setDraftLotQty] = useState('30');
+  const [draftLotExp, setDraftLotExp] = useState('');
 
   const encodeMedAlarmChoice = (toneId?: AlarmToneId, customAudioId?: string): string => {
     if (!toneId) return 'default';
@@ -103,6 +139,10 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     setPaused(false);
     setMedAlarmChoice('default');
     setPreviewingMedTone(false);
+    setBatchesDraft([]);
+    setDraftLotNumber('');
+    setDraftLotQty('30');
+    setDraftLotExp('');
     refreshTracks();
     setShowMedModal(true);
   };
@@ -122,6 +162,10 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     setPaused(Boolean(med.paused));
     setMedAlarmChoice(encodeMedAlarmChoice(med.alarmToneId, med.alarmCustomAudioId));
     setPreviewingMedTone(false);
+    setBatchesDraft(med.batches ? [...med.batches] : []);
+    setDraftLotNumber('');
+    setDraftLotQty('30');
+    setDraftLotExp('');
     refreshTracks();
     setShowMedModal(true);
   };
@@ -161,6 +205,45 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     );
   };
 
+  const handleAddDraftLot = () => {
+    const qty = Number(draftLotQty) || 0;
+    if (qty <= 0) return;
+    const lot: MedicationBatch = {
+      id: createId('lote'),
+      lotNumber: draftLotNumber.trim() || 'Sin lote',
+      initialQuantity: qty,
+      remainingQuantity: qty,
+      expirationDate: draftLotExp.trim(),
+      addedAt: new Date().toISOString(),
+    };
+    const nextBatches = [...batchesDraft, lot];
+    setBatchesDraft(nextBatches);
+    setStock(
+      String(
+        Number(
+          nextBatches.reduce((sum, b) => sum + b.remainingQuantity, 0).toFixed(2)
+        )
+      )
+    );
+    setDraftLotNumber('');
+    setDraftLotQty('30');
+    setDraftLotExp('');
+  };
+
+  const handleRemoveDraftLot = (batchId: string) => {
+    const nextBatches = batchesDraft.filter((b) => b.id !== batchId);
+    setBatchesDraft(nextBatches);
+    if (nextBatches.length > 0) {
+      setStock(
+        String(
+          Number(
+            nextBatches.reduce((sum, b) => sum + b.remainingQuantity, 0).toFixed(2)
+          )
+        )
+      );
+    }
+  };
+
   const handleSaveForm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -172,13 +255,36 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
       .filter(Boolean);
     const {alarmToneId, alarmCustomAudioId} = resolveMedAlarmSelection();
 
+    let finalBatches = [...batchesDraft];
+    const pendingQty = Number(draftLotQty) || 0;
+    if ((draftLotNumber.trim() || draftLotExp.trim()) && pendingQty > 0) {
+      finalBatches = [
+        ...finalBatches,
+        {
+          id: createId('lote'),
+          lotNumber: draftLotNumber.trim() || 'Sin lote',
+          initialQuantity: pendingQty,
+          remainingQuantity: pendingQty,
+          expirationDate: draftLotExp.trim(),
+          addedAt: new Date().toISOString(),
+        },
+      ];
+    }
+
+    const computedStock =
+      finalBatches.length > 0
+        ? Number(
+            finalBatches.reduce((sum, b) => sum + b.remainingQuantity, 0).toFixed(2)
+          )
+        : Math.max(0, Number(stock) || 0);
+
     onSaveMedication(
       {
         name: name.trim(),
         genericName: genericName.trim(),
         presentation: presentation.trim() || 'Comprimidos',
         dosage: dosage.trim(),
-        stock: Math.max(0, Number(stock) || 0),
+        stock: computedStock,
         minStock: Math.max(0, Number(minStock) || 0),
         unit: unit.trim() || 'u.',
         dosePerIntake: Math.max(0.25, Number(dosePerIntake) || 1),
@@ -187,6 +293,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
         paused,
         alarmToneId,
         alarmCustomAudioId,
+        batches: finalBatches.length > 0 ? finalBatches : undefined,
       },
       editingMed?.id
     );
@@ -334,55 +441,96 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar medicamento o droga..."
-            className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
           />
         </div>
-        <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-          <button
-            type="button"
-            onClick={() => setFilterMode('all')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              filterMode === 'all'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-            }`}
-          >
-            Todos ({medications.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode('daily')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              filterMode === 'daily'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-            }`}
-          >
-            Tomas diarias ({activeMeds.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode('low')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              filterMode === 'low'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-            }`}
-          >
-            Reponer ({lowStockCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode('paused')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              filterMode === 'paused'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-            }`}
-          >
-            Pausados ({pausedMeds.length})
-          </button>
-        </div>
+        {(() => {
+          const filterOptions: {
+            id: 'all' | 'daily' | 'low' | 'paused';
+            label: string;
+            count: number;
+          }[] = [
+            {id: 'all', label: 'Todos', count: medications.length},
+            {id: 'daily', label: 'Tomas diarias', count: activeMeds.length},
+            {id: 'low', label: 'Reponer', count: lowStockCount},
+            {id: 'paused', label: 'Pausados', count: pausedMeds.length},
+          ];
+          const selectedOpt =
+            filterOptions.find((o) => o.id === filterMode) ?? filterOptions[0];
+
+          return (
+            <>
+              {/* Mobile collapsible dropdown menu */}
+              <div className="sm:hidden">
+                <button
+                  type="button"
+                  onClick={() => setMobileFilterMenuOpen((prev) => !prev)}
+                  aria-expanded={mobileFilterMenuOpen}
+                  className="flex h-10 w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700/70"
+                >
+                  <span>
+                    Ver:{' '}
+                    <strong className="text-blue-600 dark:text-blue-400">
+                      {selectedOpt.label} ({selectedOpt.count})
+                    </strong>
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 text-slate-500 transition-transform duration-200 ${
+                      mobileFilterMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {mobileFilterMenuOpen && (
+                  <div className="mt-1.5 flex flex-col gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1.5 dark:border-slate-700 dark:bg-slate-800">
+                    {filterOptions.map((opt) => {
+                      const active = filterMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setFilterMode(opt.id);
+                            setMobileFilterMenuOpen(false);
+                          }}
+                          className={`flex h-9 w-full items-center justify-between rounded-lg px-3 text-xs font-semibold transition-colors ${
+                            active
+                              ? 'bg-blue-600 text-white shadow-sm'
+                              : 'text-slate-700 hover:bg-slate-200/70 dark:text-slate-200 dark:hover:bg-slate-700/70'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          <span className="font-mono tabular-nums">({opt.count})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop / tablet segmented bar */}
+              <div className="hidden sm:flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                {filterOptions.map((opt) => {
+                  const active = filterMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setFilterMode(opt.id)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      {opt.label} ({opt.count})
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          );
+        })()}
       </div>
 
       {/* Main Grid: Meds + Recent Intakes */}
@@ -423,12 +571,6 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                       <div className={`min-w-0 flex-1 ${isPaused ? 'opacity-75' : ''}`}>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                           <span>{med.genericName || med.presentation}</span>
-                          {med.dosage && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>{med.dosage}</span>
-                            </>
-                          )}
                           {!isPaused && med.scheduleTimes.length > 0 && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -440,11 +582,43 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                           )}
                         </div>
                         <h3 className="mt-1 text-base font-bold text-slate-900 dark:text-slate-100">
-                          {med.name}
+                          {formatMedicationTitle(med)}
                         </h3>
                         {med.notes && (
                           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{med.notes}</p>
                         )}
+                        {(() => {
+                          const activeBatches = sortBatchesFEFO(med.batches ?? []).filter(
+                            (b) => b.remainingQuantity > 0
+                          );
+                          if (activeBatches.length === 0) return null;
+                          const primary = activeBatches[0];
+                          const expStatus = getBatchExpirationStatus(primary.expirationDate);
+                          return (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                              <span
+                                className={`inline-flex items-center gap-1 font-mono font-semibold ${
+                                  expStatus === 'expired'
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : expStatus === 'expiring_soon'
+                                      ? 'text-amber-600 dark:text-amber-400'
+                                      : 'text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                <Layers className="h-3.5 w-3.5" />
+                                Lote {primary.lotNumber || 'Sin lote'}
+                                {primary.expirationDate ? ` · Vto ${primary.expirationDate}` : ''}
+                                {expStatus === 'expired' && ' (Vencido)'}
+                                {expStatus === 'expiring_soon' && ' (Próx. vto)'}
+                              </span>
+                              {activeBatches.length > 1 && (
+                                <span className="text-slate-500 dark:text-slate-400">
+                                  +{activeBatches.length - 1} {activeBatches.length - 1 === 1 ? 'lote más' : 'lotes más'}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div className="text-right">
@@ -519,11 +693,22 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                           onClick={() => {
                             setRestockTarget(med);
                             setRestockQty('20');
+                            setRestockLotNumber('');
+                            setRestockLotExp('');
                           }}
                           className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
                         >
                           <PackagePlus className="h-3.5 w-3.5" />
                           Reponer
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBatchesModalMedId(med.id)}
+                          title="Ver o agregar lotes, vencimientos e historial"
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                          Lotes{med.batches && med.batches.length > 0 ? ` (${med.batches.length})` : ''}
                         </button>
                         {!isPaused && (
                           <button
@@ -591,7 +776,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                           {time || 'Libre'}
                         </span>
                         <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-200">
-                          {med.name}
+                          {formatMedicationTitle(med)}
                         </p>
                       </div>
                       <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
@@ -674,8 +859,8 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
       {/* Add/Edit Medication Modal */}
       {showMedModal && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/70 sm:p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 {editingMed ? 'Editar medicamento' : 'Nuevo medicamento'}
               </h3>
@@ -692,7 +877,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveForm} className="mt-4 space-y-3.5">
+            <form onSubmit={handleSaveForm} className="flex-1 space-y-3.5 overflow-y-auto p-5">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -742,9 +927,20 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                     type="number"
                     min="0"
                     step="0.5"
-                    value={stock}
+                    disabled={batchesDraft.length > 0}
+                    value={
+                      batchesDraft.length > 0
+                        ? String(
+                            Number(
+                              batchesDraft
+                                .reduce((sum, b) => sum + b.remainingQuantity, 0)
+                                .toFixed(2)
+                            )
+                          )
+                        : stock
+                    }
                     onChange={(e) => setStock(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:disabled:bg-slate-800/60"
                   />
                 </div>
                 <div>
@@ -887,6 +1083,108 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                 </div>
               </div>
 
+              {/* Lots & Expiration Section */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    Lotes y fecha de vencimiento
+                  </span>
+                  {batchesDraft.length > 0 && (
+                    <span className="font-mono text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                      {batchesDraft.length} {batchesDraft.length === 1 ? 'lote' : 'lotes'}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Agrega uno o varios lotes con su cantidad y vencimiento (el stock total se sumará automáticamente).
+                </p>
+
+                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      N.º de lote
+                    </label>
+                    <input
+                      type="text"
+                      value={draftLotNumber}
+                      onChange={(e) => setDraftLotNumber(e.target.value)}
+                      placeholder="Ej: L2504A"
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      Cant. del lote
+                    </label>
+                    <input
+                      type="number"
+                      min="0.25"
+                      step="0.25"
+                      value={draftLotQty}
+                      onChange={(e) => setDraftLotQty(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      Vencimiento
+                    </label>
+                    <input
+                      type="date"
+                      value={draftLotExp}
+                      onChange={(e) => setDraftLotExp(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      onClick={handleAddDraftLot}
+                      className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 whitespace-nowrap"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Agregar lote
+                    </button>
+                  </div>
+                </div>
+
+                {batchesDraft.length > 0 && (
+                  <ul className="mt-3 divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+                    {batchesDraft.map((lot) => (
+                      <li
+                        key={lot.id}
+                        className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                            Lote {lot.lotNumber}
+                          </span>
+                          <span className="mx-1.5 text-slate-400">·</span>
+                          <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
+                            {lot.remainingQuantity} {unit}
+                          </span>
+                          {lot.expirationDate && (
+                            <span className="ml-2 inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                              <Calendar className="h-3 w-3" />
+                              Vto {lot.expirationDate}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDraftLot(lot.id)}
+                          aria-label={`Quitar lote ${lot.lotNumber}`}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
               <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-700 dark:border-slate-800 dark:text-slate-200">
                 <input
                   type="checkbox"
@@ -926,22 +1224,50 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Reponer stock — {restockTarget.name}
+              Reponer stock — {formatMedicationTitle(restockTarget)}
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Stock actual: {restockTarget.stock} {restockTarget.unit}
             </p>
-            <div className="mt-4">
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Cantidad a sumar ({restockTarget.unit})
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={restockQty}
-                onChange={(e) => setRestockQty(e.target.value)}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
-              />
+            <div className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Cantidad a sumar ({restockTarget.unit})
+                </label>
+                <input
+                  type="number"
+                  min="0.25"
+                  step="0.25"
+                  value={restockQty}
+                  onChange={(e) => setRestockQty(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    N.º de lote (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={restockLotNumber}
+                    onChange={(e) => setRestockLotNumber(e.target.value)}
+                    placeholder="Ej: L2506B"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Vencimiento
+                  </label>
+                  <input
+                    type="date"
+                    value={restockLotExp}
+                    onChange={(e) => setRestockLotExp(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+              </div>
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button
@@ -955,7 +1281,12 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                 type="button"
                 onClick={() => {
                   const amt = Number(restockQty) || 0;
-                  if (amt > 0) onRestock(restockTarget.id, amt);
+                  if (amt > 0) {
+                    onRestock(restockTarget.id, amt, {
+                      lotNumber: restockLotNumber.trim() || undefined,
+                      expirationDate: restockLotExp.trim() || undefined,
+                    });
+                  }
                   setRestockTarget(null);
                 }}
                 className="h-10 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700"
@@ -966,6 +1297,19 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Lots & History Modal */}
+      {batchesModalMedId && (() => {
+        const targetMed = medications.find((m) => m.id === batchesModalMedId);
+        if (!targetMed) return null;
+        return (
+          <MedicationBatchesModal
+            medication={targetMed}
+            onAddBatch={onAddBatch}
+            onClose={() => setBatchesModalMedId(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

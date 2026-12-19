@@ -5,6 +5,7 @@ import {
   BookOpen,
   Calculator,
   Calendar,
+  ChevronRight,
   ClipboardList,
   DatabaseBackup,
   Eye,
@@ -13,10 +14,15 @@ import {
   Phone,
   Pill,
   Plus,
+  Settings,
   Sun,
   WifiOff,
+  X,
 } from 'lucide-react';
-import {AlarmRingingModal} from './components/AlarmRingingModal';
+import {
+  AlarmRingingModal,
+  RingingCalendarEventItem,
+} from './components/AlarmRingingModal';
 import {AlarmSettingsModal} from './components/AlarmSettingsModal';
 import {BackupModal} from './components/BackupModal';
 import {CalculatorsView} from './components/CalculatorsView';
@@ -24,7 +30,7 @@ import {CalendarView} from './components/CalendarView';
 import {ClinicalEntryModal, DraftAttachment} from './components/ClinicalEntryModal';
 import {ClinicalHistoryView} from './components/ClinicalHistoryView';
 import {FileViewerModal, PreviewableAttachment} from './components/FileViewerModal';
-import {MedicationsView} from './components/MedicationsView';
+import {MedicationsView, RestockBatchInput} from './components/MedicationsView';
 import {ProfileAvatar} from './components/ProfileAvatar';
 import {ProfileModal} from './components/ProfileModal';
 import {PWAInstallButton} from './components/PWAInstallButton';
@@ -37,6 +43,8 @@ import {
   CalendarEvent,
   ClinicalEntry,
   Medication,
+  MedicationBatch,
+  MedicationBatchEvent,
   NavSection,
   Profile,
   Treatment,
@@ -54,7 +62,9 @@ import {
   saveAttachmentBlob,
 } from './utils/fileDb';
 import {
+  consumeFromBatches,
   createId,
+  diffIsoDays,
   getCurrentTimeHHMM,
   getProfileEmergencyContacts,
   getProfilePathologies,
@@ -68,6 +78,7 @@ import {
   saveAlarmSettings,
   saveAppData,
   saveTheme,
+  shiftIsoDate,
 } from './utils/storage';
 import {applyProfileAccentTheme} from './utils/themeColor';
 
@@ -98,6 +109,7 @@ export default function App() {
   const [profileViewTargetId, setProfileViewTargetId] = useState<string | null>(null);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
 
   // Alarm state
   const [alarmSettings, setAlarmSettings] = useState<AlarmSettings>(() => loadAlarmSettings());
@@ -105,12 +117,22 @@ export default function App() {
   const [ringingAlarm, setRingingAlarm] = useState<{
     scheduledTime: string;
     medIds: string[];
+    events: {eventId: string; daysRemaining: number}[];
     toneId: AlarmSettings['toneId'];
     customAudioId?: string;
     toneLabel: string;
   } | null>(null);
   const [snoozedAlarms, setSnoozedAlarms] = useState<
-    {medId: string; scheduledTime: string; triggerAt: number}[]
+    (
+      | {kind: 'med'; medId: string; scheduledTime: string; triggerAt: number}
+      | {
+          kind: 'event';
+          eventId: string;
+          daysRemaining: number;
+          scheduledTime: string;
+          triggerAt: number;
+        }
+    )[]
   >([]);
   const [alarmSoundPlaying, setAlarmSoundPlaying] = useState(false);
 
@@ -183,21 +205,35 @@ export default function App() {
   }, []);
 
   const triggerRingingBatch = useCallback(
-    async (dueMedIds: string[], scheduledTime: string, settingsSnapshot: AlarmSettings) => {
-      if (dueMedIds.length === 0) return;
+    async (
+      dueMedIds: string[],
+      dueEvents: {eventId: string; daysRemaining: number}[],
+      scheduledTime: string,
+      settingsSnapshot: AlarmSettings
+    ) => {
+      if (dueMedIds.length === 0 && dueEvents.length === 0) return;
 
       const medsInBatch = dueMedIds
         .map((id) => state.medications.find((m) => m.id === id))
         .filter((m): m is Medication => Boolean(m));
+      const eventsInBatch = dueEvents
+        .map((item) => {
+          const ev = state.calendarEvents.find((e) => e.id === item.eventId);
+          return ev ? {event: ev, daysRemaining: item.daysRemaining} : null;
+        })
+        .filter((item): item is {event: CalendarEvent; daysRemaining: number} => Boolean(item));
+
       const medOverride = medsInBatch.find((m) => Boolean(m.alarmToneId));
-      const resolvedToneId = medOverride?.alarmToneId ?? settingsSnapshot.toneId;
-      const resolvedCustomAudioId = medOverride?.alarmToneId
-        ? medOverride.alarmCustomAudioId
+      const eventOverride = eventsInBatch.find(({event}) => Boolean(event.alarmToneId))?.event;
+      const overrideSource = medOverride ?? eventOverride;
+      const resolvedToneId = overrideSource?.alarmToneId ?? settingsSnapshot.toneId;
+      const resolvedCustomAudioId = overrideSource?.alarmToneId
+        ? overrideSource.alarmCustomAudioId
         : settingsSnapshot.customAudioId;
 
       let resolvedToneLabel = getToneLabel(
         resolvedToneId,
-        resolvedToneId === 'custom' && !medOverride
+        resolvedToneId === 'custom' && !overrideSource
           ? settingsSnapshot.customAudioName
           : undefined
       );
@@ -213,12 +249,22 @@ export default function App() {
       }
 
       setRingingAlarm((prev) => {
-        const merged = prev
+        const mergedMedIds = prev
           ? Array.from(new Set([...prev.medIds, ...dueMedIds]))
           : dueMedIds;
+        const mergedEventsMap = new Map<string, {eventId: string; daysRemaining: number}>();
+        if (prev) {
+          for (const item of prev.events) {
+            mergedEventsMap.set(item.eventId, item);
+          }
+        }
+        for (const item of dueEvents) {
+          mergedEventsMap.set(item.eventId, item);
+        }
         return {
           scheduledTime: prev?.scheduledTime || scheduledTime,
-          medIds: merged,
+          medIds: mergedMedIds,
+          events: Array.from(mergedEventsMap.values()),
           toneId: prev?.toneId ?? resolvedToneId,
           customAudioId: prev?.toneId ? prev.customAudioId : resolvedCustomAudioId,
           toneLabel: prev?.toneLabel ?? resolvedToneLabel,
@@ -241,10 +287,22 @@ export default function App() {
       ) {
         try {
           const medNames = medsInBatch.map((m) => m.name).join(', ');
+          const eventNames = eventsInBatch
+            .map(({event, daysRemaining}) =>
+              daysRemaining <= 0
+                ? `${event.title} (hoy)`
+                : `${event.title} (en ${daysRemaining} d.)`
+            )
+            .join(', ');
+          const parts = [
+            medNames ? `Medicamentos: ${medNames}` : '',
+            eventNames ? `Eventos: ${eventNames}` : '',
+          ].filter(Boolean);
           new Notification(`Pastillerito · ${scheduledTime} hs`, {
-            body: medNames
-              ? `Hora de tomar: ${medNames} (${activeProfile.name})`
-              : `Hora de tomar tu medicamento (${activeProfile.name})`,
+            body:
+              parts.length > 0
+                ? `${parts.join(' · ')} (${activeProfile.name})`
+                : `Recordatorio programado (${activeProfile.name})`,
             icon: '/logo.png',
             tag: `pastillerito_${activeProfile.id}_${scheduledTime}`,
           });
@@ -253,10 +311,10 @@ export default function App() {
         }
       }
     },
-    [activeProfile.id, activeProfile.name, state.medications]
+    [activeProfile.id, activeProfile.name, state.calendarEvents, state.medications]
   );
 
-  // Check scheduled intake times & snoozes every 1.5 seconds and on tab focus
+  // Check scheduled intake times, calendar event alarms & snoozes every 1.5 seconds and on tab focus
   useEffect(() => {
     if (!alarmSettings.enabled) return;
 
@@ -267,16 +325,27 @@ export default function App() {
       const firedToday = loadFiredAlarmsToday(todayIso);
 
       const dueMedIds: string[] = [];
+      const dueEvents: {eventId: string; daysRemaining: number}[] = [];
       let labelTime = currentHHMM;
 
       // 1. Check expired snoozes
       const dueSnoozes = snoozedAlarms.filter((s) => s.triggerAt <= nowMs);
       if (dueSnoozes.length > 0) {
         for (const s of dueSnoozes) {
-          const med = profileMeds.find((m) => m.id === s.medId && !m.paused);
-          if (med) {
-            dueMedIds.push(med.id);
-            labelTime = s.scheduledTime;
+          if (s.kind === 'med') {
+            const med = profileMeds.find((m) => m.id === s.medId && !m.paused);
+            if (med) {
+              dueMedIds.push(med.id);
+              labelTime = s.scheduledTime;
+            }
+          } else {
+            const ev = profileEvents.find(
+              (e) => e.id === s.eventId && !e.completed && e.alarmEnabled !== false
+            );
+            if (ev && !dueEvents.some((item) => item.eventId === ev.id)) {
+              dueEvents.push({eventId: ev.id, daysRemaining: s.daysRemaining});
+              labelTime = s.scheduledTime;
+            }
           }
         }
         setSnoozedAlarms((prev) => prev.filter((s) => s.triggerAt > nowMs));
@@ -299,12 +368,41 @@ export default function App() {
         }
       }
 
+      // 3. Check calendar events (event day and configured days-before reminders)
+      for (const ev of profileEvents) {
+        if (ev.completed || ev.alarmEnabled === false) continue;
+        const eventTime = normalizeScheduleTime(ev.time);
+        if (eventTime !== currentHHMM) continue;
+
+        const daysBefore = Math.max(0, Math.floor(ev.alarmDaysBefore ?? 0));
+        const advanceDate = daysBefore > 0 ? shiftIsoDate(ev.date, -daysBefore) : null;
+
+        if (ev.date === todayIso) {
+          const firedKey = `${todayIso}|cal|${activeProfile.id}|${currentHHMM}|${ev.id}|day`;
+          if (!firedToday.has(firedKey)) {
+            keysToMark.push(firedKey);
+            if (!dueEvents.some((item) => item.eventId === ev.id)) {
+              dueEvents.push({eventId: ev.id, daysRemaining: 0});
+            }
+          }
+        } else if (advanceDate === todayIso) {
+          const firedKey = `${todayIso}|cal|${activeProfile.id}|${currentHHMM}|${ev.id}|adv_${daysBefore}`;
+          if (!firedToday.has(firedKey)) {
+            keysToMark.push(firedKey);
+            const remaining = Math.max(1, diffIsoDays(ev.date, todayIso));
+            if (!dueEvents.some((item) => item.eventId === ev.id)) {
+              dueEvents.push({eventId: ev.id, daysRemaining: remaining});
+            }
+          }
+        }
+      }
+
       if (keysToMark.length > 0) {
         markAlarmsFiredToday(keysToMark, todayIso);
       }
 
-      if (dueMedIds.length > 0) {
-        void triggerRingingBatch(dueMedIds, labelTime, alarmSettings);
+      if (dueMedIds.length > 0 || dueEvents.length > 0) {
+        void triggerRingingBatch(dueMedIds, dueEvents, labelTime, alarmSettings);
       }
     };
 
@@ -326,6 +424,7 @@ export default function App() {
   }, [
     activeProfile.id,
     alarmSettings,
+    profileEvents,
     profileMeds,
     snoozedAlarms,
     triggerRingingBatch,
@@ -338,17 +437,59 @@ export default function App() {
       .filter((m): m is Medication => Boolean(m));
   }, [profileMeds, ringingAlarm]);
 
+  const ringingCalendarEvents = useMemo<RingingCalendarEventItem[]>(() => {
+    if (!ringingAlarm) return [];
+    return ringingAlarm.events
+      .map((item) => {
+        const ev = profileEvents.find((e) => e.id === item.eventId);
+        return ev ? {event: ev, daysRemaining: item.daysRemaining} : null;
+      })
+      .filter((item): item is RingingCalendarEventItem => Boolean(item));
+  }, [profileEvents, ringingAlarm]);
+
   // Medication handlers
   const handleLogIntake = (medicationId: string) => {
+    const now = new Date().toISOString();
     setState((prev) => {
       const med = prev.medications.find((m) => m.id === medicationId);
       if (!med || med.paused || med.stock < med.dosePerIntake) return prev;
       const nextStock = Number((med.stock - med.dosePerIntake).toFixed(2));
+
+      let nextBatches = med.batches;
+      let nextHistory = med.batchHistory ?? [];
+
+      if (med.batches && med.batches.length > 0) {
+        const batchSumBefore = med.batches.reduce((sum, b) => sum + b.remainingQuantity, 0);
+        const workingBatches: MedicationBatch[] =
+          med.stock > batchSumBefore + 0.001
+            ? [
+                ...med.batches,
+                {
+                  id: createId('lote'),
+                  lotNumber: 'Stock previo',
+                  initialQuantity: Number((med.stock - batchSumBefore).toFixed(2)),
+                  remainingQuantity: Number((med.stock - batchSumBefore).toFixed(2)),
+                  expirationDate: '',
+                  addedAt: now,
+                },
+              ]
+            : med.batches;
+        const consumed = consumeFromBatches(workingBatches, med.dosePerIntake, now);
+        nextBatches = consumed.nextBatches;
+        nextHistory = [...consumed.consumedEvents, ...nextHistory];
+      }
+
       return {
         ...prev,
         medications: prev.medications.map((m) =>
           m.id === medicationId
-            ? {...m, stock: nextStock, updatedAt: new Date().toISOString()}
+            ? {
+                ...m,
+                stock: nextStock,
+                batches: nextBatches,
+                batchHistory: nextHistory.length > 0 ? nextHistory : m.batchHistory,
+                updatedAt: now,
+              }
             : m
         ),
         intakeLogs: [
@@ -359,7 +500,7 @@ export default function App() {
             medicationName: med.name,
             doseTaken: med.dosePerIntake,
             unit: med.unit,
-            takenAt: new Date().toISOString(),
+            takenAt: now,
             notes: 'Toma registrada',
           },
           ...prev.intakeLogs,
@@ -368,18 +509,250 @@ export default function App() {
     });
   };
 
-  const handleRestock = (medicationId: string, amount: number) => {
+  const handleRestock = (
+    medicationId: string,
+    amount: number,
+    batchInput?: RestockBatchInput
+  ) => {
+    const roundedAmount = Number(amount.toFixed(2));
+    if (roundedAmount <= 0) return;
+    const now = new Date().toISOString();
+
     setState((prev) => ({
       ...prev,
-      medications: prev.medications.map((m) =>
-        m.id === medicationId
-          ? {
-              ...m,
-              stock: Number((m.stock + amount).toFixed(2)),
-              updatedAt: new Date().toISOString(),
-            }
-          : m
-      ),
+      medications: prev.medications.map((m) => {
+        if (m.id !== medicationId) return m;
+        const hasBatchInput = Boolean(
+          batchInput?.lotNumber?.trim() || batchInput?.expirationDate?.trim()
+        );
+        const usesBatches = hasBatchInput || (m.batches && m.batches.length > 0);
+
+        if (!usesBatches) {
+          return {
+            ...m,
+            stock: Number((m.stock + roundedAmount).toFixed(2)),
+            updatedAt: now,
+          };
+        }
+
+        const existingBatches = m.batches ?? [];
+        const existingHistory = m.batchHistory ?? [];
+        const existingBatchSum = existingBatches.reduce(
+          (sum, b) => sum + b.remainingQuantity,
+          0
+        );
+        const legacyRemainder = Number((m.stock - existingBatchSum).toFixed(2));
+
+        const preBatches: MedicationBatch[] = [...existingBatches];
+        const newEvents: MedicationBatchEvent[] = [];
+
+        if (legacyRemainder > 0.001) {
+          const legacyBatch: MedicationBatch = {
+            id: createId('lote'),
+            lotNumber: 'Stock previo',
+            initialQuantity: legacyRemainder,
+            remainingQuantity: legacyRemainder,
+            expirationDate: '',
+            addedAt: now,
+          };
+          preBatches.push(legacyBatch);
+          newEvents.push({
+            id: createId('lotev'),
+            batchId: legacyBatch.id,
+            lotNumber: legacyBatch.lotNumber,
+            expirationDate: '',
+            type: 'alta',
+            quantityDelta: legacyRemainder,
+            resultingQuantity: legacyRemainder,
+            occurredAt: now,
+            notes: 'Stock previo al control por lotes',
+          });
+        }
+
+        const restockBatch: MedicationBatch = {
+          id: createId('lote'),
+          lotNumber: batchInput?.lotNumber?.trim() || 'Reposición',
+          initialQuantity: roundedAmount,
+          remainingQuantity: roundedAmount,
+          expirationDate: batchInput?.expirationDate?.trim() || '',
+          addedAt: now,
+          notes: batchInput?.notes?.trim() || undefined,
+        };
+
+        newEvents.unshift({
+          id: createId('lotev'),
+          batchId: restockBatch.id,
+          lotNumber: restockBatch.lotNumber,
+          expirationDate: restockBatch.expirationDate,
+          type: 'reposicion',
+          quantityDelta: roundedAmount,
+          resultingQuantity: roundedAmount,
+          occurredAt: now,
+          notes: batchInput?.notes?.trim() || 'Reposición de stock',
+        });
+
+        const nextBatches = [...preBatches, restockBatch];
+        const nextStock = Number(
+          nextBatches.reduce((sum, b) => sum + b.remainingQuantity, 0).toFixed(2)
+        );
+
+        return {
+          ...m,
+          stock: nextStock,
+          batches: nextBatches,
+          batchHistory: [...newEvents, ...existingHistory],
+          updatedAt: now,
+        };
+      }),
+    }));
+  };
+
+  const handleAddMedicationBatch = (
+    medicationId: string,
+    batch: {lotNumber: string; quantity: number; expirationDate: string; notes?: string}
+  ) => {
+    const roundedQty = Number(batch.quantity.toFixed(2));
+    if (roundedQty <= 0) return;
+    const now = new Date().toISOString();
+
+    setState((prev) => ({
+      ...prev,
+      medications: prev.medications.map((m) => {
+        if (m.id !== medicationId) return m;
+
+        const existingBatches = m.batches ?? [];
+        const existingHistory = m.batchHistory ?? [];
+        const existingBatchSum = existingBatches.reduce(
+          (sum, b) => sum + b.remainingQuantity,
+          0
+        );
+        const legacyRemainder = Number((m.stock - existingBatchSum).toFixed(2));
+
+        const preBatches: MedicationBatch[] = [...existingBatches];
+        const newEvents: MedicationBatchEvent[] = [];
+
+        if (legacyRemainder > 0.001) {
+          const legacyBatch: MedicationBatch = {
+            id: createId('lote'),
+            lotNumber: 'Stock previo',
+            initialQuantity: legacyRemainder,
+            remainingQuantity: legacyRemainder,
+            expirationDate: '',
+            addedAt: now,
+          };
+          preBatches.push(legacyBatch);
+          newEvents.push({
+            id: createId('lotev'),
+            batchId: legacyBatch.id,
+            lotNumber: legacyBatch.lotNumber,
+            expirationDate: '',
+            type: 'alta',
+            quantityDelta: legacyRemainder,
+            resultingQuantity: legacyRemainder,
+            occurredAt: now,
+            notes: 'Stock previo al control por lotes',
+          });
+        }
+
+        const newBatch: MedicationBatch = {
+          id: createId('lote'),
+          lotNumber: batch.lotNumber.trim() || 'Sin lote',
+          initialQuantity: roundedQty,
+          remainingQuantity: roundedQty,
+          expirationDate: batch.expirationDate.trim(),
+          addedAt: now,
+          notes: batch.notes?.trim() || undefined,
+        };
+
+        newEvents.unshift({
+          id: createId('lotev'),
+          batchId: newBatch.id,
+          lotNumber: newBatch.lotNumber,
+          expirationDate: newBatch.expirationDate,
+          type: 'alta',
+          quantityDelta: roundedQty,
+          resultingQuantity: roundedQty,
+          occurredAt: now,
+          notes: batch.notes?.trim() || 'Nuevo lote registrado',
+        });
+
+        const nextBatches = [...preBatches, newBatch];
+        const nextStock = Number(
+          nextBatches.reduce((sum, b) => sum + b.remainingQuantity, 0).toFixed(2)
+        );
+
+        return {
+          ...m,
+          stock: nextStock,
+          batches: nextBatches,
+          batchHistory: [...newEvents, ...existingHistory],
+          updatedAt: now,
+        };
+      }),
+    }));
+  };
+
+  const handleSetMedicationStock = (medicationId: string, nextStock: number) => {
+    const cleanStock = Math.max(0, Number(nextStock.toFixed(2)));
+    const now = new Date().toISOString();
+
+    setState((prev) => ({
+      ...prev,
+      medications: prev.medications.map((m) => {
+        if (m.id !== medicationId) return m;
+        if (!m.batches || m.batches.length === 0 || cleanStock === m.stock) {
+          return {
+            ...m,
+            stock: cleanStock,
+            updatedAt: now,
+          };
+        }
+
+        const delta = Number((cleanStock - m.stock).toFixed(2));
+        let nextBatches = m.batches;
+        const newEvents: MedicationBatchEvent[] = [];
+
+        if (delta > 0) {
+          const adjBatch: MedicationBatch = {
+            id: createId('lote'),
+            lotNumber: 'Ajuste de stock',
+            initialQuantity: delta,
+            remainingQuantity: delta,
+            expirationDate: '',
+            addedAt: now,
+          };
+          nextBatches = [...m.batches, adjBatch];
+          newEvents.push({
+            id: createId('lotev'),
+            batchId: adjBatch.id,
+            lotNumber: adjBatch.lotNumber,
+            expirationDate: '',
+            type: 'ajuste',
+            quantityDelta: delta,
+            resultingQuantity: delta,
+            occurredAt: now,
+            notes: 'Ajuste manual de stock',
+          });
+        } else {
+          const consumed = consumeFromBatches(m.batches, Math.abs(delta), now);
+          nextBatches = consumed.nextBatches;
+          for (const ev of consumed.consumedEvents) {
+            newEvents.push({
+              ...ev,
+              type: 'ajuste',
+              notes: 'Ajuste manual de stock',
+            });
+          }
+        }
+
+        return {
+          ...m,
+          stock: cleanStock,
+          batches: nextBatches,
+          batchHistory: [...newEvents, ...(m.batchHistory ?? [])],
+          updatedAt: now,
+        };
+      }),
     }));
   };
 
@@ -393,11 +766,85 @@ export default function App() {
       if (editId) {
         return {
           ...prev,
-          medications: prev.medications.map((m) =>
-            m.id === editId ? {...m, ...medData, updatedAt: now} : m
-          ),
+          medications: prev.medications.map((m) => {
+            if (m.id !== editId) return m;
+            const prevBatches = m.batches ?? [];
+            const nextBatches = medData.batches ?? [];
+            const prevMap = new Map(prevBatches.map((b) => [b.id, b]));
+            const nextMap = new Map(nextBatches.map((b) => [b.id, b]));
+            const events: MedicationBatchEvent[] = [];
+
+            for (const b of nextBatches) {
+              const old = prevMap.get(b.id);
+              if (!old) {
+                events.push({
+                  id: createId('lotev'),
+                  batchId: b.id,
+                  lotNumber: b.lotNumber || 'Sin lote',
+                  expirationDate: b.expirationDate || '',
+                  type: 'alta',
+                  quantityDelta: b.remainingQuantity,
+                  resultingQuantity: b.remainingQuantity,
+                  occurredAt: now,
+                  notes: 'Lote agregado al editar',
+                });
+              } else if (Math.abs(b.remainingQuantity - old.remainingQuantity) > 0.001) {
+                events.push({
+                  id: createId('lotev'),
+                  batchId: b.id,
+                  lotNumber: b.lotNumber || 'Sin lote',
+                  expirationDate: b.expirationDate || '',
+                  type: 'ajuste',
+                  quantityDelta: Number((b.remainingQuantity - old.remainingQuantity).toFixed(2)),
+                  resultingQuantity: b.remainingQuantity,
+                  occurredAt: now,
+                  notes: 'Cantidad editada',
+                });
+              }
+            }
+
+            for (const old of prevBatches) {
+              if (!nextMap.has(old.id)) {
+                events.push({
+                  id: createId('lotev'),
+                  batchId: old.id,
+                  lotNumber: old.lotNumber || 'Sin lote',
+                  expirationDate: old.expirationDate || '',
+                  type: 'eliminado',
+                  quantityDelta: -old.remainingQuantity,
+                  resultingQuantity: 0,
+                  occurredAt: now,
+                  notes: 'Lote quitado al editar',
+                });
+              }
+            }
+
+            const existingHistory = m.batchHistory ?? [];
+            const mergedHistory = [...events, ...existingHistory];
+
+            return {
+              ...m,
+              ...medData,
+              batchHistory: mergedHistory.length > 0 ? mergedHistory : m.batchHistory,
+              updatedAt: now,
+            };
+          }),
         };
       }
+
+      const initialBatches = medData.batches ?? [];
+      const initialEvents: MedicationBatchEvent[] = initialBatches.map((b) => ({
+        id: createId('lotev'),
+        batchId: b.id,
+        lotNumber: b.lotNumber || 'Sin lote',
+        expirationDate: b.expirationDate || '',
+        type: 'alta',
+        quantityDelta: b.remainingQuantity,
+        resultingQuantity: b.remainingQuantity,
+        occurredAt: now,
+        notes: 'Alta inicial de lote',
+      }));
+
       return {
         ...prev,
         medications: [
@@ -405,6 +852,7 @@ export default function App() {
             ...medData,
             id: targetId,
             profileId: activeProfile.id,
+            batchHistory: initialEvents.length > 0 ? initialEvents : undefined,
             updatedAt: now,
           },
           ...prev.medications,
@@ -551,6 +999,30 @@ export default function App() {
     }));
   };
 
+  const handleUpdateEvent = (
+    id: string,
+    ev: Omit<CalendarEvent, 'id' | 'profileId'>
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      calendarEvents: prev.calendarEvents.map((e) =>
+        e.id === id ? {...ev, id, profileId: e.profileId} : e
+      ),
+    }));
+  };
+
+  const handleToggleEventAlarm = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      calendarEvents: prev.calendarEvents.map((e) =>
+        e.id === id ? {...e, alarmEnabled: e.alarmEnabled === false} : e
+      ),
+    }));
+    setSnoozedAlarms((prev) =>
+      prev.filter((s) => !(s.kind === 'event' && s.eventId === id))
+    );
+  };
+
   const handleToggleEvent = (id: string) => {
     setState((prev) => ({
       ...prev,
@@ -565,6 +1037,9 @@ export default function App() {
       ...prev,
       calendarEvents: prev.calendarEvents.filter((e) => e.id !== id),
     }));
+    setSnoozedAlarms((prev) =>
+      prev.filter((s) => !(s.kind === 'event' && s.eventId === id))
+    );
   };
 
   // Profile handlers
@@ -627,13 +1102,13 @@ export default function App() {
     handleLogIntake(medId);
     setRingingAlarm((prev) => {
       if (!prev) return null;
-      const remaining = prev.medIds.filter((id) => id !== medId);
-      if (remaining.length === 0) {
+      const remainingMeds = prev.medIds.filter((id) => id !== medId);
+      if (remainingMeds.length === 0 && prev.events.length === 0) {
         stopAlarmPlayback();
         setAlarmSoundPlaying(false);
         return null;
       }
-      return {...prev, medIds: remaining};
+      return {...prev, medIds: remainingMeds};
     });
   };
 
@@ -643,7 +1118,58 @@ export default function App() {
         handleLogIntake(med.id);
       }
     }
-    stopAndClearRinging();
+    setRingingAlarm((prev) => {
+      if (!prev || prev.events.length === 0) {
+        stopAlarmPlayback();
+        setAlarmSoundPlaying(false);
+        return null;
+      }
+      return {...prev, medIds: []};
+    });
+  };
+
+  const handleAlarmCompleteEvent = (eventId: string) => {
+    setState((prev) => ({
+      ...prev,
+      calendarEvents: prev.calendarEvents.map((e) =>
+        e.id === eventId ? {...e, completed: true} : e
+      ),
+    }));
+    setSnoozedAlarms((prev) =>
+      prev.filter((s) => !(s.kind === 'event' && s.eventId === eventId))
+    );
+    setRingingAlarm((prev) => {
+      if (!prev) return null;
+      const remainingEvents = prev.events.filter((item) => item.eventId !== eventId);
+      if (prev.medIds.length === 0 && remainingEvents.length === 0) {
+        stopAlarmPlayback();
+        setAlarmSoundPlaying(false);
+        return null;
+      }
+      return {...prev, events: remainingEvents};
+    });
+  };
+
+  const handleCancelEventAlarm = (eventId: string) => {
+    setState((prev) => ({
+      ...prev,
+      calendarEvents: prev.calendarEvents.map((e) =>
+        e.id === eventId ? {...e, alarmEnabled: false} : e
+      ),
+    }));
+    setSnoozedAlarms((prev) =>
+      prev.filter((s) => !(s.kind === 'event' && s.eventId === eventId))
+    );
+    setRingingAlarm((prev) => {
+      if (!prev) return null;
+      const remainingEvents = prev.events.filter((item) => item.eventId !== eventId);
+      if (prev.medIds.length === 0 && remainingEvents.length === 0) {
+        stopAlarmPlayback();
+        setAlarmSoundPlaying(false);
+        return null;
+      }
+      return {...prev, events: remainingEvents};
+    });
   };
 
   const handleAlarmSnooze = () => {
@@ -652,7 +1178,15 @@ export default function App() {
     setSnoozedAlarms((prev) => [
       ...prev,
       ...ringingAlarm.medIds.map((medId) => ({
+        kind: 'med' as const,
         medId,
+        scheduledTime: ringingAlarm.scheduledTime,
+        triggerAt,
+      })),
+      ...ringingAlarm.events.map((item) => ({
+        kind: 'event' as const,
+        eventId: item.eventId,
+        daysRemaining: item.daysRemaining,
         scheduledTime: ringingAlarm.scheduledTime,
         triggerAt,
       })),
@@ -681,9 +1215,22 @@ export default function App() {
   };
 
   const handleTestRingingModal = () => {
-    const candidate = profileMeds.find((m) => !m.paused) ?? profileMeds[0];
-    if (!candidate) return;
-    void triggerRingingBatch([candidate.id], getCurrentTimeHHMM(), alarmSettings);
+    const candidateMed = profileMeds.find((m) => !m.paused) ?? profileMeds[0];
+    const candidateEvent = profileEvents.find((e) => !e.completed) ?? profileEvents[0];
+    if (!candidateMed && !candidateEvent) return;
+    void triggerRingingBatch(
+      candidateMed ? [candidateMed.id] : [],
+      !candidateMed && candidateEvent
+        ? [
+            {
+              eventId: candidateEvent.id,
+              daysRemaining: Math.max(0, diffIsoDays(candidateEvent.date, getTodayIsoDate())),
+            },
+          ]
+        : [],
+      getCurrentTimeHHMM(),
+      alarmSettings
+    );
   };
 
   return (
@@ -833,7 +1380,11 @@ export default function App() {
             })()}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 md:hidden">
+            <PWAInstallButton />
+          </div>
+
+          <div className="hidden md:flex flex-wrap items-center gap-2">
             <PWAInstallButton />
             <button
               type="button"
@@ -887,6 +1438,7 @@ export default function App() {
             onOpenAlarmSettings={() => setAlarmModalOpen(true)}
             onLogIntake={handleLogIntake}
             onRestock={handleRestock}
+            onAddBatch={handleAddMedicationBatch}
             onSaveMedication={handleSaveMedication}
             onDeleteMedication={handleDeleteMedication}
             onTogglePause={handleTogglePauseMedication}
@@ -926,19 +1478,31 @@ export default function App() {
             profile={activeProfile}
             events={profileEvents}
             clinicalEntries={profileClinical}
+            alarmSettings={alarmSettings}
+            onOpenAlarmSettings={() => setAlarmModalOpen(true)}
             onAddEvent={handleAddEvent}
+            onUpdateEvent={handleUpdateEvent}
+            onToggleEventAlarm={handleToggleEventAlarm}
             onToggleEvent={handleToggleEvent}
             onDeleteEvent={handleDeleteEvent}
           />
         )}
 
-        {activeNav === 'calculadoras' && <CalculatorsView />}
+        {activeNav === 'calculadoras' && (
+          <CalculatorsView
+            profile={activeProfile}
+            medications={profileMeds}
+            onUpdateStock={handleSetMedicationStock}
+            onRestock={handleRestock}
+            onGoToMedications={() => setActiveNav('medicamentos')}
+          />
+        )}
       </main>
 
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Navegación principal móvil"
-        className="fixed bottom-0 left-0 right-0 z-30 grid h-16 grid-cols-5 border-t border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-30 grid h-16 grid-cols-6 border-t border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 md:hidden"
       >
         {NAV_ITEMS.map((item) => {
           const active = activeNav === item.id;
@@ -968,6 +1532,19 @@ export default function App() {
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setMobileSettingsOpen(true)}
+          aria-label="Abrir configuración"
+          title="Configuración"
+          className={`flex items-center justify-center ${
+            mobileSettingsOpen
+              ? 'text-blue-600 dark:text-blue-400'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <Settings className="h-5 w-5" />
+        </button>
       </nav>
 
       {/* Offline Notice */}
@@ -1039,26 +1616,163 @@ export default function App() {
           settings={alarmSettings}
           onSave={(next) => setAlarmSettings(next)}
           onTestRingingModal={
-            profileMeds.length > 0 ? handleTestRingingModal : undefined
+            profileMeds.length > 0 || profileEvents.length > 0
+              ? handleTestRingingModal
+              : undefined
           }
           onClose={() => setAlarmModalOpen(false)}
         />
       )}
 
-      {ringingAlarm && ringingMeds.length > 0 && (
+      {ringingAlarm && (ringingMeds.length > 0 || ringingCalendarEvents.length > 0) && (
         <AlarmRingingModal
           profile={activeProfile}
           scheduledTime={ringingAlarm.scheduledTime}
           medications={ringingMeds}
+          calendarEvents={ringingCalendarEvents}
           alarmSettings={alarmSettings}
           activeToneLabel={ringingAlarm.toneLabel}
           isSoundPlaying={alarmSoundPlaying}
           onToggleMute={() => void handleToggleAlarmMute()}
           onTakeSingle={handleAlarmTakeSingle}
           onTakeAll={handleAlarmTakeAll}
+          onCompleteEvent={handleAlarmCompleteEvent}
+          onCancelEventAlarm={handleCancelEventAlarm}
           onSnooze={handleAlarmSnooze}
           onDismiss={stopAndClearRinging}
         />
+      )}
+      {mobileSettingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 backdrop-blur-sm md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Configuración"
+          onClick={() => setMobileSettingsOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 pb-7 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Settings className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Configuración
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileSettingsOpen(false)}
+                aria-label="Cerrar configuración"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSettingsOpen(false);
+                  setAlarmModalOpen(true);
+                }}
+                className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-left hover:bg-blue-50/60 dark:border-slate-800 dark:bg-slate-950/40 dark:hover:bg-blue-950/30"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300">
+                    {alarmSettings.enabled ? (
+                      <Bell className="h-4 w-4" />
+                    ) : (
+                      <BellOff className="h-4 w-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {alarmSettings.enabled ? 'Alarma activa' : 'Alarma apagada'}
+                    </p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      {getToneLabel(alarmSettings.toneId, alarmSettings.customAudioName)}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSettingsOpen(false);
+                  setManualModalOpen(true);
+                }}
+                className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-left hover:bg-blue-50/60 dark:border-slate-800 dark:bg-slate-950/40 dark:hover:bg-blue-950/30"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300">
+                    <BookOpen className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Manual de usuario
+                    </p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      Guía rápida de todas las funciones
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSettingsOpen(false);
+                  setBackupModalOpen(true);
+                }}
+                className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-left hover:bg-blue-50/60 dark:border-slate-800 dark:bg-slate-950/40 dark:hover:bg-blue-950/30"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300">
+                    <DatabaseBackup className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Respaldo JSON
+                    </p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      Exportar o restaurar copia offline
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-left hover:bg-blue-50/60 dark:border-slate-800 dark:bg-slate-950/40 dark:hover:bg-blue-950/30"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300">
+                    {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+                    </p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      {theme === 'dark' ? 'Tema actual: Oscuro' : 'Tema actual: Claro'}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 whitespace-nowrap">
+                  {theme === 'dark' ? 'Claro' : 'Oscuro'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

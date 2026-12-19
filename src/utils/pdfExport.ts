@@ -1,7 +1,11 @@
 import {jsPDF} from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {ClinicalEntry, Medication, Profile} from '../types';
-import {getProfileEmergencyContacts, getProfilePathologies} from './storage';
+import {
+  getProfileEmergencyContacts,
+  getProfilePathologies,
+  sortBatchesFEFO,
+} from './storage';
 
 export function exportClinicalHistoryPdf(profile: Profile, entries: ClinicalEntry[]): void {
   const doc = new jsPDF({orientation: 'portrait', unit: 'mm', format: 'a4'});
@@ -82,21 +86,31 @@ export function exportMedicationsPdf(profile: Profile, medications: Medication[]
   doc.setTextColor(71, 85, 105);
   doc.text(`Generado el ${new Date().toLocaleDateString('es-AR')} · Pastillerito`, 14, 25);
 
-  const rows = medications.map((med) => [
-    med.name,
-    med.genericName || '—',
-    med.dosage,
-    `${med.stock} ${med.unit}`,
-    `${med.dosePerIntake} ${med.unit}`,
-    med.paused ? 'En pausa' : med.scheduleTimes.join(', ') || 'Según necesidad',
-    med.paused ? 'En pausa' : med.stock <= med.minStock ? 'Stock bajo' : 'Normal',
-  ]);
+  const rows = medications.map((med) => {
+    const activeBatches = sortBatchesFEFO(med.batches ?? []).filter(
+      (b) => b.remainingQuantity > 0
+    );
+    const nextBatch = activeBatches[0];
+    const lotSummary = nextBatch
+      ? `${nextBatch.lotNumber}${nextBatch.expirationDate ? ` (Vto. ${nextBatch.expirationDate})` : ''}${activeBatches.length > 1 ? ` +${activeBatches.length - 1}` : ''}`
+      : '—';
+    return [
+      med.name,
+      med.genericName || '—',
+      med.dosage,
+      `${med.stock} ${med.unit}`,
+      lotSummary,
+      `${med.dosePerIntake} ${med.unit}`,
+      med.paused ? 'En pausa' : med.scheduleTimes.join(', ') || 'Según necesidad',
+      med.paused ? 'En pausa' : med.stock <= med.minStock ? 'Stock bajo' : 'Normal',
+    ];
+  });
 
   autoTable(doc, {
     startY: 32,
-    head: [['Medicamento', 'Droga', 'Dosis', 'Stock', 'Por toma', 'Horarios', 'Estado']],
+    head: [['Medicamento', 'Droga', 'Dosis', 'Stock', 'Lote / Vto.', 'Por toma', 'Horarios', 'Estado']],
     body: rows,
-    styles: {fontSize: 8.5, cellPadding: 2.5},
+    styles: {fontSize: 8, cellPadding: 2.3},
     headStyles: {fillColor: [15, 23, 42], textColor: [255, 255, 255]},
   });
 
