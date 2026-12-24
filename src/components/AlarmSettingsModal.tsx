@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Globe,
   Link2,
+  MessageSquare,
   Music,
   Play,
   Square,
@@ -14,7 +15,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import {AlarmSettings, AlarmToneId} from '../types';
+import {AlarmSettings, AlarmToneId, Profile} from '../types';
 import {
   ALARM_TONE_PRESETS,
   getToneLabel,
@@ -30,10 +31,16 @@ import {
   StoredAlarmAudioRecord,
 } from '../utils/fileDb';
 
+import {resolveCaregiverContact} from '../utils/storage';
+
 interface AlarmSettingsModalProps {
   settings: AlarmSettings;
+  activeProfile?: Profile;
+  gatewayConfigured?: boolean;
+  gatewayChannel?: 'sms' | 'whatsapp' | 'none';
   onSave: (next: AlarmSettings) => void;
   onTestRingingModal?: () => void;
+  onTestCaregiverAlert?: () => void;
   onClose: () => void;
 }
 
@@ -49,11 +56,18 @@ function deriveTrackNameFromUrl(rawUrl: string): string {
 
 export const AlarmSettingsModal: React.FC<AlarmSettingsModalProps> = ({
   settings,
+  activeProfile,
+  gatewayConfigured = false,
+  gatewayChannel = 'none',
   onSave,
   onTestRingingModal,
+  onTestCaregiverAlert,
   onClose,
 }) => {
   const [draft, setDraft] = useState<AlarmSettings>(settings);
+  const fallbackContact = activeProfile
+    ? resolveCaregiverContact(activeProfile, {...draft, caregiverPhone: ''})
+    : {name: '', phone: '', source: 'none' as const};
   const [customTracks, setCustomTracks] = useState<StoredAlarmAudioRecord[]>([]);
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
@@ -836,6 +850,120 @@ export const AlarmSettingsModal: React.FC<AlarmSettingsModalProps> = ({
             )}
           </div>
 
+          {/* Caregiver Missed-Dose SMS Alert */}
+          <div className="space-y-3 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 dark:border-amber-900/50 dark:bg-amber-950/20">
+            <label className="flex cursor-pointer items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                <div>
+                  <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Aviso al cuidador si no se toma
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Prepara un SMS / WhatsApp con las medicaciones no tomadas de esa hora si pasa el
+                    tiempo sin confirmar
+                  </p>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.caregiverAlertEnabled}
+                onChange={(e) =>
+                  commitSettings((prev) => ({
+                    ...prev,
+                    caregiverAlertEnabled: e.target.checked,
+                  }))
+                }
+                className="h-5 w-5 shrink-0 rounded border-slate-300 text-amber-600"
+              />
+            </label>
+
+            {draft.caregiverAlertEnabled && (
+              <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
+                <div>
+                  <label
+                    htmlFor="caregiver-delay-select"
+                    className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Esperar antes de avisar
+                  </label>
+                  <select
+                    id="caregiver-delay-select"
+                    value={draft.caregiverDelayMinutes}
+                    onChange={(e) =>
+                      commitSettings((prev) => ({
+                        ...prev,
+                        caregiverDelayMinutes: Number(e.target.value),
+                      }))
+                    }
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value={5}>5 minutos</option>
+                    <option value={10}>10 minutos</option>
+                    <option value={15}>15 minutos</option>
+                    <option value={20}>20 minutos</option>
+                    <option value={30}>30 minutos</option>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="caregiver-name-input"
+                    className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Nombre del cuidador
+                  </label>
+                  <input
+                    id="caregiver-name-input"
+                    type="text"
+                    value={draft.caregiverName ?? ''}
+                    onChange={(e) =>
+                      commitSettings((prev) => ({
+                        ...prev,
+                        caregiverName: e.target.value,
+                      }))
+                    }
+                    placeholder={fallbackContact.name || 'Ej.: Carlos Morales'}
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="caregiver-phone-input"
+                    className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Celular / SMS
+                  </label>
+                  <input
+                    id="caregiver-phone-input"
+                    type="tel"
+                    value={draft.caregiverPhone ?? ''}
+                    onChange={(e) =>
+                      commitSettings((prev) => ({
+                        ...prev,
+                        caregiverPhone: e.target.value,
+                      }))
+                    }
+                    placeholder={fallbackContact.phone || '+54 9 11 4555-0192'}
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+                {!draft.caregiverPhone?.trim() && fallbackContact.phone && (
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 sm:col-span-3">
+                    {fallbackContact.source === 'profile_caregiver'
+                      ? 'Si lo dejás vacío, se usa automáticamente el cuidador cargado en el perfil:'
+                      : 'Si lo dejás vacío, se usa automáticamente el contacto de emergencia del perfil:'}{' '}
+                    <strong>{fallbackContact.name || 'Cuidador'}</strong> ({fallbackContact.phone}).
+                  </p>
+                )}
+                <p className="text-[11px] font-medium text-slate-700 dark:text-slate-300 sm:col-span-3">
+                  {gatewayConfigured
+                    ? `Envío automático activo por ${gatewayChannel === 'whatsapp' ? 'WhatsApp' : 'SMS'} desde el servidor.`
+                    : 'Para enviar automáticamente sin tocar la pantalla, configurá Twilio en Secretos del proyecto. Sin eso, se abre el SMS o WhatsApp listo para confirmar.'}
+                </p>
+              </div>
+            )}
+          </div>
+
           {/* Browser Notification Toggle */}
           <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5 text-xs dark:border-slate-800">
             <div>
@@ -863,22 +991,36 @@ export const AlarmSettingsModal: React.FC<AlarmSettingsModalProps> = ({
 
         {/* Footer Buttons */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-4 dark:border-slate-800">
-          {onTestRingingModal ? (
-            <button
-              type="button"
-              onClick={() => {
-                stopAlarmPlayback();
-                onClose();
-                onTestRingingModal();
-              }}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
-            >
-              <Bell className="h-3.5 w-3.5" />
-              Probar alarma completa
-            </button>
-          ) : (
-            <span />
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {onTestRingingModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopAlarmPlayback();
+                  onClose();
+                  onTestRingingModal();
+                }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                Probar alarma
+              </button>
+            )}
+            {onTestCaregiverAlert && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopAlarmPlayback();
+                  onClose();
+                  onTestCaregiverAlert();
+                }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 text-xs font-semibold text-amber-800 hover:bg-amber-100/80 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/50"
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                Probar aviso cuidador
+              </button>
+            )}
+          </div>
 
           <button
             type="button"

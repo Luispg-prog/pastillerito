@@ -5,8 +5,10 @@ import {
   BookOpen,
   Calculator,
   Calendar,
+  CheckCircle2,
   ChevronRight,
   ClipboardList,
+  Clock,
   DatabaseBackup,
   Eye,
   FileText,
@@ -27,6 +29,7 @@ import {AlarmSettingsModal} from './components/AlarmSettingsModal';
 import {BackupModal} from './components/BackupModal';
 import {CalculatorsView} from './components/CalculatorsView';
 import {CalendarView} from './components/CalendarView';
+import {CaregiverAlertModal} from './components/CaregiverAlertModal';
 import {ClinicalEntryModal, DraftAttachment} from './components/ClinicalEntryModal';
 import {ClinicalHistoryView} from './components/ClinicalHistoryView';
 import {FileViewerModal, PreviewableAttachment} from './components/FileViewerModal';
@@ -46,7 +49,9 @@ import {
   MedicationBatch,
   MedicationBatchEvent,
   NavSection,
+  PendingMissedDoseAlert,
   Profile,
+  SnoozedAlarmItem,
   Treatment,
   TreatmentStatus,
 } from './types';
@@ -62,9 +67,16 @@ import {
   saveAttachmentBlob,
 } from './utils/fileDb';
 import {
+  CaregiverGatewayStatus,
+  fetchCaregiverGatewayStatus,
+  sendAutomaticCaregiverAlert,
+} from './utils/caregiverApi';
+import {
+  buildMissedDoseMessage,
   consumeFromBatches,
   createId,
   diffIsoDays,
+  formatMedicationTitle,
   getCurrentTimeHHMM,
   getProfileEmergencyContacts,
   getProfilePathologies,
@@ -72,11 +84,17 @@ import {
   loadAlarmSettings,
   loadAppData,
   loadFiredAlarmsToday,
+  loadPendingMissedAlerts,
+  loadSnoozedAlarms,
   loadTheme,
   markAlarmsFiredToday,
   normalizeScheduleTime,
+  resolveCaregiverContact,
+  sanitizePhoneForSms,
   saveAlarmSettings,
   saveAppData,
+  savePendingMissedAlerts,
+  saveSnoozedAlarms,
   saveTheme,
   shiftIsoDate,
 } from './utils/storage';
@@ -92,7 +110,7 @@ const NAV_ITEMS: {id: NavSection; label: string; shortLabel: string}[] = [
 
 export default function App() {
   const [state, setState] = useState<AppDataState>(() => loadAppData());
-  const [activeNav, setActiveNav] = useState<NavSection>('historia');
+  const [activeNav, setActiveNav] = useState<NavSection>('medicamentos');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
   const isOnline = useOnlineStatus();
 
@@ -122,19 +140,102 @@ export default function App() {
     customAudioId?: string;
     toneLabel: string;
   } | null>(null);
-  const [snoozedAlarms, setSnoozedAlarms] = useState<
-    (
-      | {kind: 'med'; medId: string; scheduledTime: string; triggerAt: number}
-      | {
-          kind: 'event';
-          eventId: string;
-          daysRemaining: number;
-          scheduledTime: string;
-          triggerAt: number;
-        }
-    )[]
-  >([]);
+  const [snoozedAlarms, setSnoozedAlarms] = useState<SnoozedAlarmItem[]>(() =>
+    loadSnoozedAlarms()
+  );
+  const [pendingMissedAlerts, setPendingMissedAlerts] = useState<PendingMissedDoseAlert[]>(() =>
+    loadPendingMissedAlerts()
+  );
+  const [activeCaregiverAlertId, setActiveCaregiverAlertId] = useState<string | null>(null);
+  const [gatewayStatus, setGatewayStatus] = useState<CaregiverGatewayStatus>({
+    configured: false,
+    channel: 'none',
+  });
   const [alarmSoundPlaying, setAlarmSoundPlaying] = useState(false);
+  const [alarmToast, setAlarmToast] = useState<{
+    kind: 'taken' | 'snoozed';
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchCaregiverGatewayStatus().then((status) => {
+      if (active) setGatewayStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, [alarmModalOpen]);
+
+  const dispatchAutoCaregiverSend = useCallback(
+    async (
+      alertId: string,
+      to: string,
+      message: string,
+      caregiverLabel = 'el cuidador'
+    ) => {
+      setPendingMissedAlerts((prev) =>
+        prev.map((item) =>
+          item.id === alertId
+            ? {...item, autoSendStatus: 'sending', autoSendError: undefined}
+            : item
+        )
+      );
+      const res = await sendAutomaticCaregiverAlert({alertId, to, message});
+      if (res.configured !== gatewayStatus.configured) {
+        setGatewayStatus((prev) => ({
+          ...prev,
+          configured: res.configured,
+          channel: res.channel ?? (res.configured ? prev.channel : 'none'),
+        }));
+      }
+      if (res.ok) {
+        const sentAt = new Date().toISOString();
+        setPendingMissedAlerts((prev) =>
+          prev.map((item) =>
+            item.id === alertId
+              ? {
+                  ...item,
+                  autoSendStatus: 'sent',
+                  autoSendChannel: res.channel,
+                  autoSendError: undefined,
+                  sentAt,
+                }
+              : item
+          )
+        );
+        setAlarmToast({
+          kind: 'taken',
+          message: `Mensaje automático enviado por ${res.channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} a ${caregiverLabel} (${to}).`,
+        });
+      } else if (!res.configured) {
+        setPendingMissedAlerts((prev) =>
+          prev.map((item) =>
+            item.id === alertId
+              ? {
+                  ...item,
+                  autoSendStatus: 'not_configured',
+                  autoSendError: res.error,
+                }
+              : item
+          )
+        );
+      } else {
+        setPendingMissedAlerts((prev) =>
+          prev.map((item) =>
+            item.id === alertId
+              ? {
+                  ...item,
+                  autoSendStatus: 'failed',
+                  autoSendError: res.error,
+                }
+              : item
+          )
+        );
+      }
+    },
+    [gatewayStatus.configured]
+  );
 
   useEffect(() => {
     saveAppData(state);
@@ -186,10 +287,24 @@ export default function App() {
     [state.calendarEvents, activeProfile.id]
   );
 
-  // Persist alarm settings and keep browser audio unlocked on user gesture
+  // Persist alarm settings and snoozed alarms, and keep browser audio unlocked on user gesture
   useEffect(() => {
     saveAlarmSettings(alarmSettings);
   }, [alarmSettings]);
+
+  useEffect(() => {
+    saveSnoozedAlarms(snoozedAlarms);
+  }, [snoozedAlarms]);
+
+  useEffect(() => {
+    savePendingMissedAlerts(pendingMissedAlerts);
+  }, [pendingMissedAlerts]);
+
+  useEffect(() => {
+    if (!alarmToast) return;
+    const timer = window.setTimeout(() => setAlarmToast(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [alarmToast]);
 
   useEffect(() => {
     const unlock = () => {
@@ -248,27 +363,33 @@ export default function App() {
         }
       }
 
-      setRingingAlarm((prev) => {
-        const mergedMedIds = prev
-          ? Array.from(new Set([...prev.medIds, ...dueMedIds]))
-          : dueMedIds;
-        const mergedEventsMap = new Map<string, {eventId: string; daysRemaining: number}>();
-        if (prev) {
-          for (const item of prev.events) {
-            mergedEventsMap.set(item.eventId, item);
-          }
-        }
-        for (const item of dueEvents) {
+      if (dueMedIds.length > 0) {
+        setActiveNav('medicamentos');
+      }
+
+      const prevRinging = ringingAlarm;
+      const mergedMedIds = prevRinging
+        ? Array.from(new Set([...prevRinging.medIds, ...dueMedIds]))
+        : dueMedIds;
+      const mergedEventsMap = new Map<string, {eventId: string; daysRemaining: number}>();
+      if (prevRinging) {
+        for (const item of prevRinging.events) {
           mergedEventsMap.set(item.eventId, item);
         }
-        return {
-          scheduledTime: prev?.scheduledTime || scheduledTime,
-          medIds: mergedMedIds,
-          events: Array.from(mergedEventsMap.values()),
-          toneId: prev?.toneId ?? resolvedToneId,
-          customAudioId: prev?.toneId ? prev.customAudioId : resolvedCustomAudioId,
-          toneLabel: prev?.toneLabel ?? resolvedToneLabel,
-        };
+      }
+      for (const item of dueEvents) {
+        mergedEventsMap.set(item.eventId, item);
+      }
+      const mergedEvents = Array.from(mergedEventsMap.values());
+      const resolvedScheduledTime = prevRinging?.scheduledTime || scheduledTime;
+
+      setRingingAlarm({
+        scheduledTime: resolvedScheduledTime,
+        medIds: mergedMedIds,
+        events: mergedEvents,
+        toneId: prevRinging?.toneId ?? resolvedToneId,
+        customAudioId: prevRinging?.toneId ? prevRinging.customAudioId : resolvedCustomAudioId,
+        toneLabel: prevRinging?.toneLabel ?? resolvedToneLabel,
       });
 
       const playbackRes = await startAlarmPlayback(
@@ -286,37 +407,55 @@ export default function App() {
         Notification.permission === 'granted'
       ) {
         try {
-          const medNames = medsInBatch.map((m) => m.name).join(', ');
-          const eventNames = eventsInBatch
+          const allMedsForNotif = mergedMedIds
+            .map((id) => state.medications.find((m) => m.id === id))
+            .filter((m): m is Medication => Boolean(m));
+          const allEventsForNotif = mergedEvents
+            .map((item) => {
+              const ev = state.calendarEvents.find((e) => e.id === item.eventId);
+              return ev ? {event: ev, daysRemaining: item.daysRemaining} : null;
+            })
+            .filter((item): item is {event: CalendarEvent; daysRemaining: number} =>
+              Boolean(item)
+            );
+          const medNames = allMedsForNotif.map((m) => formatMedicationTitle(m)).join(', ');
+          const eventNames = allEventsForNotif
             .map(({event, daysRemaining}) =>
               daysRemaining <= 0
                 ? `${event.title} (hoy)`
                 : `${event.title} (en ${daysRemaining} d.)`
             )
             .join(', ');
+          const medsLabel =
+            allMedsForNotif.length > 1
+              ? `Medicamentos (${allMedsForNotif.length}): ${medNames}`
+              : medNames
+                ? `Medicamento: ${medNames}`
+                : '';
           const parts = [
-            medNames ? `Medicamentos: ${medNames}` : '',
+            medsLabel,
             eventNames ? `Eventos: ${eventNames}` : '',
           ].filter(Boolean);
-          new Notification(`Pastillerito · ${scheduledTime} hs`, {
+          new Notification(`Pastillerito · ${resolvedScheduledTime} hs`, {
             body:
               parts.length > 0
                 ? `${parts.join(' · ')} (${activeProfile.name})`
                 : `Recordatorio programado (${activeProfile.name})`,
             icon: '/logo.png',
-            tag: `pastillerito_${activeProfile.id}_${scheduledTime}`,
+            tag: `pastillerito_${activeProfile.id}_${resolvedScheduledTime}`,
+            requireInteraction: true,
           });
         } catch {
           // Ignore Notification constructor failures inside restricted frames
         }
       }
     },
-    [activeProfile.id, activeProfile.name, state.calendarEvents, state.medications]
+    [activeProfile.id, activeProfile.name, ringingAlarm, state.calendarEvents, state.medications]
   );
 
-  // Check scheduled intake times, calendar event alarms & snoozes every 1.5 seconds and on tab focus
+  // Check scheduled intake times, calendar event alarms, snoozes & caregiver escalation
   useEffect(() => {
-    if (!alarmSettings.enabled) return;
+    if (!alarmSettings.enabled && !alarmSettings.caregiverAlertEnabled) return;
 
     const checkAlarms = () => {
       const nowMs = Date.now();
@@ -325,84 +464,179 @@ export default function App() {
       const firedToday = loadFiredAlarmsToday(todayIso);
 
       const dueMedIds: string[] = [];
+      const newlyScheduledMedIds: string[] = [];
       const dueEvents: {eventId: string; daysRemaining: number}[] = [];
       let labelTime = currentHHMM;
 
-      // 1. Check expired snoozes
-      const dueSnoozes = snoozedAlarms.filter((s) => s.triggerAt <= nowMs);
-      if (dueSnoozes.length > 0) {
-        for (const s of dueSnoozes) {
-          if (s.kind === 'med') {
-            const med = profileMeds.find((m) => m.id === s.medId && !m.paused);
-            if (med) {
+      if (alarmSettings.enabled) {
+        // 1. Check expired snoozes
+        const dueSnoozes = snoozedAlarms.filter((s) => s.triggerAt <= nowMs);
+        if (dueSnoozes.length > 0) {
+          for (const s of dueSnoozes) {
+            if (s.kind === 'med') {
+              const med = profileMeds.find((m) => m.id === s.medId && !m.paused);
+              if (med) {
+                dueMedIds.push(med.id);
+                labelTime = s.scheduledTime;
+              }
+            } else {
+              const ev = profileEvents.find(
+                (e) => e.id === s.eventId && !e.completed && e.alarmEnabled !== false
+              );
+              if (ev && !dueEvents.some((item) => item.eventId === ev.id)) {
+                dueEvents.push({eventId: ev.id, daysRemaining: s.daysRemaining});
+                labelTime = s.scheduledTime;
+              }
+            }
+          }
+          setSnoozedAlarms((prev) => prev.filter((s) => s.triggerAt > nowMs));
+        }
+
+        // 2. Check active medication schedule times matching current HH:MM
+        const keysToMark: string[] = [];
+        for (const med of profileMeds) {
+          if (med.paused) continue;
+          const matchesNow = med.scheduleTimes.some(
+            (t) => normalizeScheduleTime(t) === currentHHMM
+          );
+          if (!matchesNow) continue;
+          const firedKey = `${todayIso}|${activeProfile.id}|${currentHHMM}|${med.id}`;
+          if (!firedToday.has(firedKey)) {
+            keysToMark.push(firedKey);
+            newlyScheduledMedIds.push(med.id);
+            if (!dueMedIds.includes(med.id)) {
               dueMedIds.push(med.id);
-              labelTime = s.scheduledTime;
-            }
-          } else {
-            const ev = profileEvents.find(
-              (e) => e.id === s.eventId && !e.completed && e.alarmEnabled !== false
-            );
-            if (ev && !dueEvents.some((item) => item.eventId === ev.id)) {
-              dueEvents.push({eventId: ev.id, daysRemaining: s.daysRemaining});
-              labelTime = s.scheduledTime;
             }
           }
         }
-        setSnoozedAlarms((prev) => prev.filter((s) => s.triggerAt > nowMs));
+
+        // 3. Check calendar events (event day and configured days-before reminders)
+        for (const ev of profileEvents) {
+          if (ev.completed || ev.alarmEnabled === false) continue;
+          const eventTime = normalizeScheduleTime(ev.time);
+          if (eventTime !== currentHHMM) continue;
+
+          const daysBefore = Math.max(0, Math.floor(ev.alarmDaysBefore ?? 0));
+          const advanceDate = daysBefore > 0 ? shiftIsoDate(ev.date, -daysBefore) : null;
+
+          if (ev.date === todayIso) {
+            const firedKey = `${todayIso}|cal|${activeProfile.id}|${currentHHMM}|${ev.id}|day`;
+            if (!firedToday.has(firedKey)) {
+              keysToMark.push(firedKey);
+              if (!dueEvents.some((item) => item.eventId === ev.id)) {
+                dueEvents.push({eventId: ev.id, daysRemaining: 0});
+              }
+            }
+          } else if (advanceDate === todayIso) {
+            const firedKey = `${todayIso}|cal|${activeProfile.id}|${currentHHMM}|${ev.id}|adv_${daysBefore}`;
+            if (!firedToday.has(firedKey)) {
+              keysToMark.push(firedKey);
+              const remaining = Math.max(1, diffIsoDays(ev.date, todayIso));
+              if (!dueEvents.some((item) => item.eventId === ev.id)) {
+                dueEvents.push({eventId: ev.id, daysRemaining: remaining});
+              }
+            }
+          }
+        }
+
+        if (keysToMark.length > 0) {
+          markAlarmsFiredToday(keysToMark, todayIso);
+        }
+
+        // Register newly scheduled medications for caregiver escalation if untaken after delay
+        if (newlyScheduledMedIds.length > 0 && alarmSettings.caregiverAlertEnabled) {
+          const delayMs = Math.max(1, alarmSettings.caregiverDelayMinutes || 10) * 60 * 1000;
+          const alertId = `${todayIso}|${activeProfile.id}|${currentHHMM}`;
+          setPendingMissedAlerts((prev) => {
+            const existing = prev.find((item) => item.id === alertId);
+            if (existing) {
+              const merged = Array.from(new Set([...existing.medIds, ...newlyScheduledMedIds]));
+              return prev.map((item) =>
+                item.id === alertId ? {...item, medIds: merged} : item
+              );
+            }
+            return [
+              ...prev,
+              {
+                id: alertId,
+                profileId: activeProfile.id,
+                scheduledTime: currentHHMM,
+                firstTriggeredAt: nowMs,
+                escalateAt: nowMs + delayMs,
+                medIds: newlyScheduledMedIds,
+                triggered: false,
+              },
+            ];
+          });
+        }
+
+        if (dueMedIds.length > 0 || dueEvents.length > 0) {
+          void triggerRingingBatch(dueMedIds, dueEvents, labelTime, alarmSettings);
+        }
       }
 
-      // 2. Check active medication schedule times matching current HH:MM
-      const keysToMark: string[] = [];
-      for (const med of profileMeds) {
-        if (med.paused) continue;
-        const matchesNow = med.scheduleTimes.some(
-          (t) => normalizeScheduleTime(t) === currentHHMM
+      // 4. Escalate untaken medications to caregiver alert once delay expires
+      if (alarmSettings.caregiverAlertEnabled) {
+        const dueAlert = pendingMissedAlerts.find(
+          (item) =>
+            !item.triggered &&
+            item.profileId === activeProfile.id &&
+            item.escalateAt <= nowMs &&
+            item.medIds.some((id) => profileMeds.some((m) => m.id === id && !m.paused))
         );
-        if (!matchesNow) continue;
-        const firedKey = `${todayIso}|${activeProfile.id}|${currentHHMM}|${med.id}`;
-        if (!firedToday.has(firedKey)) {
-          keysToMark.push(firedKey);
-          if (!dueMedIds.includes(med.id)) {
-            dueMedIds.push(med.id);
+        if (dueAlert) {
+          const untakenMeds = dueAlert.medIds
+            .map((id) => profileMeds.find((m) => m.id === id && !m.paused))
+            .filter((m): m is Medication => Boolean(m));
+          const caregiver = resolveCaregiverContact(activeProfile, alarmSettings);
+          const smsNumber = sanitizePhoneForSms(caregiver.phone);
+          const msg = buildMissedDoseMessage(
+            activeProfile.name,
+            dueAlert.scheduledTime,
+            untakenMeds,
+            alarmSettings.caregiverDelayMinutes || 10
+          );
+
+          setPendingMissedAlerts((prev) =>
+            prev.map((item) =>
+              item.id === dueAlert.id
+                ? {
+                    ...item,
+                    triggered: true,
+                    autoSendStatus: smsNumber ? 'sending' : 'no_phone',
+                  }
+                : item
+            )
+          );
+          setActiveCaregiverAlertId(dueAlert.id);
+          setActiveNav('medicamentos');
+
+          if (smsNumber) {
+            void dispatchAutoCaregiverSend(
+              dueAlert.id,
+              smsNumber,
+              msg,
+              caregiver.name || 'el cuidador'
+            );
           }
-        }
-      }
 
-      // 3. Check calendar events (event day and configured days-before reminders)
-      for (const ev of profileEvents) {
-        if (ev.completed || ev.alarmEnabled === false) continue;
-        const eventTime = normalizeScheduleTime(ev.time);
-        if (eventTime !== currentHHMM) continue;
-
-        const daysBefore = Math.max(0, Math.floor(ev.alarmDaysBefore ?? 0));
-        const advanceDate = daysBefore > 0 ? shiftIsoDate(ev.date, -daysBefore) : null;
-
-        if (ev.date === todayIso) {
-          const firedKey = `${todayIso}|cal|${activeProfile.id}|${currentHHMM}|${ev.id}|day`;
-          if (!firedToday.has(firedKey)) {
-            keysToMark.push(firedKey);
-            if (!dueEvents.some((item) => item.eventId === ev.id)) {
-              dueEvents.push({eventId: ev.id, daysRemaining: 0});
+          if (
+            alarmSettings.useNotifications &&
+            typeof Notification !== 'undefined' &&
+            Notification.permission === 'granted'
+          ) {
+            try {
+              new Notification('Pastillerito · Avisar al cuidador', {
+                body: msg,
+                icon: '/logo.png',
+                tag: `pastillerito_caregiver_${dueAlert.id}`,
+                requireInteraction: true,
+              });
+            } catch {
+              // Ignore Notification failures
             }
           }
-        } else if (advanceDate === todayIso) {
-          const firedKey = `${todayIso}|cal|${activeProfile.id}|${currentHHMM}|${ev.id}|adv_${daysBefore}`;
-          if (!firedToday.has(firedKey)) {
-            keysToMark.push(firedKey);
-            const remaining = Math.max(1, diffIsoDays(ev.date, todayIso));
-            if (!dueEvents.some((item) => item.eventId === ev.id)) {
-              dueEvents.push({eventId: ev.id, daysRemaining: remaining});
-            }
-          }
         }
-      }
-
-      if (keysToMark.length > 0) {
-        markAlarmsFiredToday(keysToMark, todayIso);
-      }
-
-      if (dueMedIds.length > 0 || dueEvents.length > 0) {
-        void triggerRingingBatch(dueMedIds, dueEvents, labelTime, alarmSettings);
       }
     };
 
@@ -422,8 +656,10 @@ export default function App() {
       window.removeEventListener('focus', checkAlarms);
     };
   }, [
-    activeProfile.id,
+    activeProfile,
     alarmSettings,
+    dispatchAutoCaregiverSend,
+    pendingMissedAlerts,
     profileEvents,
     profileMeds,
     snoozedAlarms,
@@ -446,6 +682,23 @@ export default function App() {
       })
       .filter((item): item is RingingCalendarEventItem => Boolean(item));
   }, [profileEvents, ringingAlarm]);
+
+  const activeCaregiverAlert = useMemo(() => {
+    const candidateId =
+      activeCaregiverAlertId ??
+      pendingMissedAlerts.find(
+        (item) => item.triggered && item.profileId === activeProfile.id && !item.sentAt
+      )?.id ??
+      null;
+    if (!candidateId) return null;
+    const item = pendingMissedAlerts.find((a) => a.id === candidateId);
+    if (!item) return null;
+    const meds = item.medIds
+      .map((id) => profileMeds.find((m) => m.id === id && !m.paused))
+      .filter((m): m is Medication => Boolean(m));
+    if (meds.length === 0) return null;
+    return {item, meds};
+  }, [activeCaregiverAlertId, activeProfile.id, pendingMissedAlerts, profileMeds]);
 
   // Medication handlers
   const handleLogIntake = (medicationId: string) => {
@@ -507,6 +760,15 @@ export default function App() {
         ],
       };
     });
+    // Mark medication as taken in any pending caregiver alert for that hour
+    setPendingMissedAlerts((prev) =>
+      prev
+        .map((item) => ({
+          ...item,
+          medIds: item.medIds.filter((id) => id !== medicationId),
+        }))
+        .filter((item) => item.medIds.length > 0)
+    );
   };
 
   const handleRestock = (
@@ -1099,7 +1361,15 @@ export default function App() {
   };
 
   const handleAlarmTakeSingle = (medId: string) => {
+    const med = profileMeds.find((m) => m.id === medId);
     handleLogIntake(medId);
+    if (med && !med.paused && med.stock >= med.dosePerIntake) {
+      const remaining = Number((med.stock - med.dosePerIntake).toFixed(2));
+      setAlarmToast({
+        kind: 'taken',
+        message: `Toma confirmada: se descontó ${med.dosePerIntake} ${med.unit} de ${med.name} (stock restante: ${remaining} ${med.unit}).`,
+      });
+    }
     setRingingAlarm((prev) => {
       if (!prev) return null;
       const remainingMeds = prev.medIds.filter((id) => id !== medId);
@@ -1113,10 +1383,26 @@ export default function App() {
   };
 
   const handleAlarmTakeAll = () => {
-    for (const med of ringingMeds) {
-      if (!med.paused && med.stock >= med.dosePerIntake) {
-        handleLogIntake(med.id);
-      }
+    const takeableMeds = ringingMeds.filter(
+      (med) => !med.paused && med.stock >= med.dosePerIntake
+    );
+    for (const med of takeableMeds) {
+      handleLogIntake(med.id);
+    }
+    if (takeableMeds.length === 1) {
+      const med = takeableMeds[0];
+      const remaining = Number((med.stock - med.dosePerIntake).toFixed(2));
+      setAlarmToast({
+        kind: 'taken',
+        message: `Toma confirmada: se descontó ${med.dosePerIntake} ${med.unit} de ${med.name} (stock restante: ${remaining} ${med.unit}).`,
+      });
+    } else if (takeableMeds.length > 1) {
+      setAlarmToast({
+        kind: 'taken',
+        message: `Tomas confirmadas: ${takeableMeds
+          .map((m) => formatMedicationTitle(m))
+          .join(', ')} (descontadas del stock).`,
+      });
     }
     setRingingAlarm((prev) => {
       if (!prev || prev.events.length === 0) {
@@ -1172,9 +1458,11 @@ export default function App() {
     });
   };
 
-  const handleAlarmSnooze = () => {
+  const handleAlarmSnooze = (minutes?: number) => {
     if (!ringingAlarm) return;
-    const triggerAt = Date.now() + alarmSettings.snoozeMinutes * 60 * 1000;
+    const mins = minutes && minutes > 0 ? minutes : alarmSettings.snoozeMinutes;
+    const triggerAt = Date.now() + mins * 60 * 1000;
+    const nextHHMM = getCurrentTimeHHMM(new Date(triggerAt));
     setSnoozedAlarms((prev) => [
       ...prev,
       ...ringingAlarm.medIds.map((medId) => ({
@@ -1192,6 +1480,10 @@ export default function App() {
       })),
     ]);
     stopAndClearRinging();
+    setAlarmToast({
+      kind: 'snoozed',
+      message: `Alarma postergada ${mins} min · volverá a sonar a las ${nextHHMM} hs.`,
+    });
   };
 
   const handleToggleAlarmMute = async () => {
@@ -1215,12 +1507,35 @@ export default function App() {
   };
 
   const handleTestRingingModal = () => {
-    const candidateMed = profileMeds.find((m) => !m.paused) ?? profileMeds[0];
+    const activeMeds = profileMeds.filter((m) => !m.paused);
+    const byTime = new Map<string, string[]>();
+    for (const med of activeMeds) {
+      for (const rawTime of med.scheduleTimes) {
+        const hhmm = normalizeScheduleTime(rawTime);
+        if (!hhmm) continue;
+        const list = byTime.get(hhmm) ?? [];
+        if (!list.includes(med.id)) list.push(med.id);
+        byTime.set(hhmm, list);
+      }
+    }
+    let testMedIds: string[] = [];
+    let testTime = getCurrentTimeHHMM();
+    for (const [hhmm, ids] of byTime.entries()) {
+      if (ids.length > testMedIds.length) {
+        testMedIds = ids;
+        testTime = hhmm;
+      }
+    }
+    if (testMedIds.length === 0) {
+      const candidateMed = activeMeds[0] ?? profileMeds[0];
+      if (candidateMed) testMedIds = [candidateMed.id];
+    }
     const candidateEvent = profileEvents.find((e) => !e.completed) ?? profileEvents[0];
-    if (!candidateMed && !candidateEvent) return;
+    if (testMedIds.length === 0 && !candidateEvent) return;
+    setAlarmModalOpen(false);
     void triggerRingingBatch(
-      candidateMed ? [candidateMed.id] : [],
-      !candidateMed && candidateEvent
+      testMedIds,
+      testMedIds.length === 0 && candidateEvent
         ? [
             {
               eventId: candidateEvent.id,
@@ -1228,30 +1543,99 @@ export default function App() {
             },
           ]
         : [],
-      getCurrentTimeHHMM(),
+      testMedIds.length > 1 ? testTime : getCurrentTimeHHMM(),
       alarmSettings
     );
+  };
+
+  const handleTestCaregiverAlert = () => {
+    const candidateMeds = profileMeds.filter((m) => !m.paused);
+    const medsToUse = candidateMeds.length > 0 ? candidateMeds : profileMeds.slice(0, 1);
+    if (medsToUse.length === 0) return;
+    const nowMs = Date.now();
+    const testId = `test_caregiver_${activeProfile.id}`;
+    const caregiver = resolveCaregiverContact(activeProfile, alarmSettings);
+    const smsNumber = sanitizePhoneForSms(caregiver.phone);
+    setAlarmModalOpen(false);
+    setActiveNav('medicamentos');
+    setPendingMissedAlerts((prev) => [
+      ...prev.filter((item) => item.id !== testId),
+      {
+        id: testId,
+        profileId: activeProfile.id,
+        scheduledTime: getCurrentTimeHHMM(),
+        firstTriggeredAt: nowMs - (alarmSettings.caregiverDelayMinutes || 10) * 60 * 1000,
+        escalateAt: nowMs,
+        medIds: medsToUse.map((m) => m.id),
+        triggered: true,
+        autoSendStatus: !smsNumber
+          ? 'no_phone'
+          : gatewayStatus.configured
+            ? undefined
+            : 'not_configured',
+      },
+    ]);
+    setActiveCaregiverAlertId(testId);
+  };
+
+  const handleDismissCaregiverAlert = (alertId: string) => {
+    setPendingMissedAlerts((prev) => prev.filter((item) => item.id !== alertId));
+    if (activeCaregiverAlertId === alertId) {
+      setActiveCaregiverAlertId(null);
+    }
+  };
+
+  const handleMarkCaregiverAlertSent = (alertId: string, channel: 'sms' | 'whatsapp') => {
+    setPendingMissedAlerts((prev) => prev.filter((item) => item.id !== alertId));
+    if (activeCaregiverAlertId === alertId) {
+      setActiveCaregiverAlertId(null);
+    }
+    setAlarmToast({
+      kind: 'taken',
+      message:
+        channel === 'sms'
+          ? 'Mensaje SMS abierto con las medicaciones no tomadas.'
+          : 'WhatsApp abierto con las medicaciones no tomadas.',
+    });
+  };
+
+  const handleTakeMedsFromCaregiverAlert = (alertId: string, medIds: string[]) => {
+    for (const id of medIds) {
+      handleLogIntake(id);
+    }
+    setPendingMissedAlerts((prev) => prev.filter((item) => item.id !== alertId));
+    if (activeCaregiverAlertId === alertId) {
+      setActiveCaregiverAlertId(null);
+    }
+    stopAndClearRinging();
+    setAlarmToast({
+      kind: 'taken',
+      message:
+        medIds.length === 1
+          ? 'Toma confirmada y descontada del stock.'
+          : `Tomas confirmadas: se descontó del stock de ${medIds.length} medicaciones.`,
+    });
   };
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 dark:bg-[#090D16] dark:text-slate-100 pb-20 md:pb-10">
       {/* Top Bar Contract: [Logo + Brand title] — [5 nav links] — [1 primary action] */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:gap-8">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2.5 px-3.5 sm:px-6 lg:gap-8">
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               setActiveNav('historia');
             }}
-            className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0"
+            className="inline-flex min-w-0 items-center gap-2 whitespace-nowrap shrink-0"
           >
             <img
               src="/logo.png"
               alt="Logo Pastillerito"
               className="h-9 w-9 rounded-xl object-contain ring-1 ring-slate-200/80 dark:ring-slate-700/80 shrink-0"
             />
-            <span className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+            <span className="text-[17px] sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
               Pastillerito
             </span>
           </a>
@@ -1289,19 +1673,21 @@ export default function App() {
 
       {/* Workspace Context Bar (Multi-profile, Backup JSON, Theme, PWA Install) */}
       <div className="border-b border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-900/50">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 sm:px-6">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 text-xs md:w-auto">
             <button
               type="button"
               onClick={() => {
                 setProfileViewTargetId(null);
                 setProfileModalOpen(true);
               }}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-blue-200 bg-white pl-1.5 pr-3 font-semibold text-slate-800 hover:bg-blue-50/70 dark:border-blue-800/70 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-blue-950/40 whitespace-nowrap"
+              className="inline-flex h-10 max-w-full min-w-0 flex-1 items-center gap-2 rounded-lg border border-blue-200 bg-white pl-1.5 pr-3 text-[13px] font-semibold text-slate-800 hover:bg-blue-50/70 dark:border-blue-800/70 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-blue-950/40 sm:h-9 sm:flex-none sm:text-xs"
             >
               <ProfileAvatar profile={activeProfile} size="sm" />
-              <span>{activeProfile.name}</span>
-              <span className="text-slate-400">· {activeProfile.relationship}</span>
+              <span className="truncate">{activeProfile.name}</span>
+              <span className="hidden shrink-0 text-slate-400 sm:inline">
+                · {activeProfile.relationship}
+              </span>
             </button>
             <button
               type="button"
@@ -1309,7 +1695,7 @@ export default function App() {
                 setProfileViewTargetId(activeProfile.id);
                 setProfileModalOpen(true);
               }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap sm:h-9 sm:px-2.5"
             >
               <Eye className="h-3.5 w-3.5" />
               <span>Ver perfil</span>
@@ -1354,11 +1740,11 @@ export default function App() {
               const activeContacts = getProfileEmergencyContacts(activeProfile);
               if (activeContacts.length === 0) return null;
               return (
-                <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+                <span className="inline-flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-snug text-slate-600 dark:text-slate-300 sm:w-auto sm:text-xs">
                   <Phone className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
                   <span>{activeContacts.length > 1 ? 'Emergencias:' : 'Emergencia:'}</span>
                   {activeContacts.map((contact, idx) => (
-                    <span key={contact.id} className="inline-flex items-center gap-1">
+                    <span key={contact.id} className="inline-flex flex-wrap items-center gap-1">
                       {idx > 0 && <span aria-hidden="true" className="text-slate-400">·</span>}
                       {contact.name && (
                         <strong className="font-semibold text-slate-800 dark:text-slate-100">
@@ -1389,7 +1775,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAlarmModalOpen(true)}
-              title={`Sonido actual: ${getToneLabel(alarmSettings.toneId, alarmSettings.customAudioName)}`}
+              title={`${alarmSettings.enabled ? 'Alarma activa' : 'Alarma apagada'} · ${getToneLabel(alarmSettings.toneId, alarmSettings.customAudioName)}`}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
             >
               {alarmSettings.enabled ? (
@@ -1397,7 +1783,7 @@ export default function App() {
               ) : (
                 <BellOff className="h-3.5 w-3.5" />
               )}
-              <span>{alarmSettings.enabled ? 'Alarma activa' : 'Alarma apagada'}</span>
+              <span>Alarma y música</span>
             </button>
             <button
               type="button"
@@ -1428,7 +1814,7 @@ export default function App() {
       </div>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-7xl px-3.5 py-4 sm:px-6 sm:py-6">
         {activeNav === 'medicamentos' && (
           <MedicationsView
             profile={activeProfile}
@@ -1537,13 +1923,14 @@ export default function App() {
           onClick={() => setMobileSettingsOpen(true)}
           aria-label="Abrir configuración"
           title="Configuración"
-          className={`flex items-center justify-center ${
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
             mobileSettingsOpen
               ? 'text-blue-600 dark:text-blue-400'
               : 'text-slate-500 dark:text-slate-400'
           }`}
         >
           <Settings className="h-5 w-5" />
+          <span>Config.</span>
         </button>
       </nav>
 
@@ -1614,11 +2001,17 @@ export default function App() {
       {alarmModalOpen && (
         <AlarmSettingsModal
           settings={alarmSettings}
+          activeProfile={activeProfile}
+          gatewayConfigured={gatewayStatus.configured}
+          gatewayChannel={gatewayStatus.channel}
           onSave={(next) => setAlarmSettings(next)}
           onTestRingingModal={
             profileMeds.length > 0 || profileEvents.length > 0
               ? handleTestRingingModal
               : undefined
+          }
+          onTestCaregiverAlert={
+            profileMeds.length > 0 ? handleTestCaregiverAlert : undefined
           }
           onClose={() => setAlarmModalOpen(false)}
         />
@@ -1640,6 +2033,44 @@ export default function App() {
           onCancelEventAlarm={handleCancelEventAlarm}
           onSnooze={handleAlarmSnooze}
           onDismiss={stopAndClearRinging}
+        />
+      )}
+
+      {activeCaregiverAlert && (
+        <CaregiverAlertModal
+          alertId={activeCaregiverAlert.item.id}
+          profile={activeProfile}
+          scheduledTime={activeCaregiverAlert.item.scheduledTime}
+          delayMinutes={alarmSettings.caregiverDelayMinutes || 10}
+          medications={activeCaregiverAlert.meds}
+          alarmSettings={alarmSettings}
+          autoSendStatus={activeCaregiverAlert.item.autoSendStatus}
+          autoSendChannel={activeCaregiverAlert.item.autoSendChannel}
+          autoSendError={activeCaregiverAlert.item.autoSendError}
+          autoSentAt={activeCaregiverAlert.item.sentAt}
+          gatewayConfigured={gatewayStatus.configured}
+          onRetryAutoSend={(alertId, to, message) => {
+            const caregiver = resolveCaregiverContact(activeProfile, alarmSettings);
+            void dispatchAutoCaregiverSend(
+              alertId,
+              to,
+              message,
+              caregiver.name || 'el cuidador'
+            );
+          }}
+          onSaveCaregiverContact={(name, phone) =>
+            setState((prev) => ({
+              ...prev,
+              profiles: prev.profiles.map((p) =>
+                p.id === activeProfile.id
+                  ? {...p, caregiverName: name, caregiverPhone: phone}
+                  : p
+              ),
+            }))
+          }
+          onMarkSent={handleMarkCaregiverAlertSent}
+          onTakeMedsNow={handleTakeMedsFromCaregiverAlert}
+          onDismiss={handleDismissCaregiverAlert}
         />
       )}
       {mobileSettingsOpen && (
@@ -1690,9 +2121,10 @@ export default function App() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {alarmSettings.enabled ? 'Alarma activa' : 'Alarma apagada'}
+                      Alarma y música
                     </p>
                     <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      {alarmSettings.enabled ? 'Activa' : 'Apagada'} ·{' '}
                       {getToneLabel(alarmSettings.toneId, alarmSettings.customAudioName)}
                     </p>
                   </div>
@@ -1772,6 +2204,33 @@ export default function App() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {alarmToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-20 left-1/2 z-[110] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 rounded-2xl border px-4 py-3 text-sm font-medium shadow-xl backdrop-blur-sm md:bottom-6 ${
+            alarmToast.kind === 'taken'
+              ? 'border-emerald-200 bg-emerald-50/95 text-emerald-900 dark:border-emerald-800/80 dark:bg-emerald-950/95 dark:text-emerald-100'
+              : 'border-amber-200 bg-amber-50/95 text-amber-900 dark:border-amber-800/80 dark:bg-amber-950/95 dark:text-amber-100'
+          }`}
+        >
+          {alarmToast.kind === 'taken' ? (
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          ) : (
+            <Clock className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+          )}
+          <span className="flex-1 leading-snug">{alarmToast.message}</span>
+          <button
+            type="button"
+            onClick={() => setAlarmToast(null)}
+            aria-label="Cerrar notificación"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-current/70 hover:bg-black/5 hover:text-current dark:hover:bg-white/10"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
     </div>

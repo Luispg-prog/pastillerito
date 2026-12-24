@@ -1,5 +1,5 @@
 import React, {useRef, useState} from 'react';
-import {Check, Edit3, Eye, ImagePlus, Phone, Plus, Trash2, User, X} from 'lucide-react';
+import {Check, Edit3, Eye, ImagePlus, MessageSquare, Phone, Plus, Trash2, User, X} from 'lucide-react';
 import {EmergencyContact, PatientPathology, Profile} from '../types';
 import {
   createId,
@@ -88,6 +88,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [accentColor, setAccentColor] = useState('#2563EB');
   const [avatarUrl, setAvatarUrl] = useState<string>('');
   const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContact[]>([]);
+  const [caregiverName, setCaregiverName] = useState('');
+  const [caregiverPhone, setCaregiverPhone] = useState('');
   const [healthInsurance, setHealthInsurance] = useState('');
   const [healthInsuranceNumber, setHealthInsuranceNumber] = useState('');
   const [pathologies, setPathologies] = useState<PatientPathology[]>([]);
@@ -114,6 +116,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setAccentColor('#2563EB');
     setAvatarUrl('/avatars/pill_1.png');
     setEmergencyContacts([{id: createId('ec'), name: '', phone: ''}]);
+    setCaregiverName('');
+    setCaregiverPhone('');
     setHealthInsurance('');
     setHealthInsuranceNumber('');
     setPathologies([{id: createId('pat'), name: '', diagnosedDate: ''}]);
@@ -138,6 +142,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         ? existingContacts.map((c) => ({...c}))
         : [{id: createId('ec'), name: '', phone: ''}]
     );
+    setCaregiverName(profile.caregiverName || '');
+    setCaregiverPhone(profile.caregiverPhone || '');
     setHealthInsurance(profile.healthInsurance || '');
     setHealthInsuranceNumber(profile.healthInsuranceNumber || '');
     const existingPathologies = getProfilePathologies(profile);
@@ -240,6 +246,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       emergencyContacts: cleanedContacts,
       emergencyContactName: cleanedContacts[0]?.name || '',
       emergencyContactPhone: cleanedContacts[0]?.phone || '',
+      caregiverName: caregiverName.trim() || undefined,
+      caregiverPhone: caregiverPhone.trim() || undefined,
       healthInsurance: healthInsurance.trim(),
       healthInsuranceNumber: healthInsuranceNumber.trim(),
       pathologies: cleanedPathologies,
@@ -263,22 +271,25 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       aria-modal="true"
       aria-label="Perfiles de Pacientes"
     >
-      <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+      <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl">
+        <div className="flex shrink-0 justify-center pt-2.5 sm:hidden" aria-hidden="true">
+          <div className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-700" />
+        </div>
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3.5 dark:border-slate-800 sm:px-5 sm:py-4">
+          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 sm:text-base">
             Perfiles de Pacientes
           </h3>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 sm:h-9 sm:w-9"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5 sm:h-4 sm:w-4" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5">
           <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
             {profiles.map((p) => {
               const active = p.id === activeProfileId;
@@ -288,7 +299,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               return (
                 <div
                   key={p.id}
-                  className={`flex items-center justify-between gap-3 p-3.5 ${
+                  className={`flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between ${
                     isSelectedRow ? 'bg-blue-50/50 dark:bg-blue-950/20' : ''
                   }`}
                 >
@@ -298,21 +309,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       onSelectProfile(p.id);
                       onClose();
                     }}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    className="flex min-w-0 flex-1 items-start gap-3 text-left sm:items-center"
                   >
                     <ProfileAvatar profile={p} size="md" />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[15px] font-bold leading-snug text-slate-900 dark:text-slate-100 sm:truncate sm:text-sm">
                         {p.name}
                       </p>
-                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      <p className="mt-0.5 text-[13px] leading-snug text-slate-500 dark:text-slate-400 sm:truncate sm:text-xs">
                         {p.relationship}
                         {p.birthDate ? ` · ${p.birthDate}` : ''}
                         {p.bloodType ? ` · ${p.bloodType}` : ''}
                         {p.allergies ? ` · Alergias: ${p.allergies}` : ''}
                       </p>
                       {(p.healthInsurance || p.healthInsuranceNumber) && (
-                        <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-slate-300">
+                        <p className="mt-0.5 text-xs leading-snug text-slate-600 dark:text-slate-300 sm:truncate sm:text-[11px]">
                           Obra social:{' '}
                           <span className="font-medium">
                             {[p.healthInsurance, p.healthInsuranceNumber ? `N.º ${p.healthInsuranceNumber}` : '']
@@ -325,7 +336,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         const rowPathologies = getProfilePathologies(p);
                         if (rowPathologies.length === 0) return null;
                         return (
-                          <p className="mt-0.5 truncate text-[11px] text-slate-600 dark:text-slate-300">
+                          <p className="mt-0.5 text-xs leading-snug text-slate-600 dark:text-slate-300 sm:truncate sm:text-[11px]">
                             {rowPathologies.length === 1
                               ? 'Patología: '
                               : `Patologías (${rowPathologies.length}): `}
@@ -341,13 +352,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           </p>
                         );
                       })()}
+                      {p.caregiverPhone && (
+                        <p className="mt-1 flex items-start gap-1.5 text-xs font-medium leading-snug text-amber-700 dark:text-amber-400 sm:mt-0.5 sm:items-center sm:text-[11px]">
+                          <MessageSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 sm:mt-0 sm:h-3 sm:w-3" />
+                          <span className="sm:truncate">
+                            Cuidador: {[p.caregiverName, p.caregiverPhone].filter(Boolean).join(' · ')}
+                          </span>
+                        </p>
+                      )}
                       {(() => {
                         const rowContacts = getProfileEmergencyContacts(p);
                         if (rowContacts.length === 0) return null;
                         return (
-                          <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                            <Phone className="h-3 w-3 shrink-0" />
-                            <span className="truncate">
+                          <p className="mt-1 flex items-start gap-1.5 text-xs font-medium leading-snug text-rose-600 dark:text-rose-400 sm:mt-0.5 sm:items-center sm:text-[11px]">
+                            <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 sm:mt-0 sm:h-3 sm:w-3" />
+                            <span className="sm:truncate">
                               {rowContacts.length === 1 ? 'Emergencia: ' : `Emergencias (${rowContacts.length}): `}
                               {rowContacts
                                 .map((c) => [c.name, c.phone].filter(Boolean).join(' · '))
@@ -358,10 +377,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       })()}
                     </div>
                   </button>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800 sm:gap-1.5 sm:border-t-0 sm:pt-0">
                     {active && (
                       <span
-                        className="mr-1 text-xs font-semibold"
+                        className="mr-auto text-[13px] font-semibold sm:mr-1 sm:text-xs"
                         style={{color: p.accentColor || '#2563EB'}}
                       >
                         Activo
@@ -372,18 +391,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       onClick={() => openViewPanel(p)}
                       aria-label={`Ver perfil ${p.name}`}
                       title="Ver perfil"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
+                      className="flex h-10 w-10 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 sm:h-8 sm:w-8"
                     >
-                      <Eye className="h-3.5 w-3.5" />
+                      <Eye className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => openEditForm(p)}
                       aria-label={`Editar perfil ${p.name}`}
                       title="Editar perfil"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
+                      className="flex h-10 w-10 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 sm:h-8 sm:w-8"
                     >
-                      <Edit3 className="h-3.5 w-3.5" />
+                      <Edit3 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                     </button>
                     {profiles.length > 1 && (
                       <button
@@ -394,9 +413,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         }}
                         aria-label={`Eliminar perfil ${p.name}`}
                         title="Eliminar perfil"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                        className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 sm:h-8 sm:w-8"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                       </button>
                     )}
                   </div>
@@ -525,6 +544,44 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     </>
                   );
                 })()}
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Cuidador (aviso SMS si no se toma la medicación)
+                </p>
+                {viewingProfile.caregiverPhone ? (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {viewingProfile.caregiverName || 'Cuidador'}
+                      </p>
+                      <p className="font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300">
+                        {viewingProfile.caregiverPhone}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <a
+                        href={`sms:${viewingProfile.caregiverPhone.replace(/[^\d+]/g, '')}`}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        SMS
+                      </a>
+                      <a
+                        href={`tel:${viewingProfile.caregiverPhone.replace(/[^\d+]/g, '')}`}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 whitespace-nowrap"
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        Llamar
+                      </a>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Sin número de cuidador cargado (se usará el primer contacto de emergencia).
+                  </p>
+                )}
               </div>
 
               <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
@@ -782,7 +839,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300 sm:text-[11px]">
                     Nombre completo *
                   </label>
                   <input
@@ -791,11 +848,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Nombre completo *"
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-800 sm:h-10 sm:text-sm"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300 sm:text-[11px]">
                     Vínculo / Parentesco
                   </label>
                   <input
@@ -803,25 +860,25 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     value={relationship}
                     onChange={(e) => setRelationship(e.target.value)}
                     placeholder="Ej: Titular, Padre, Madre"
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-800 sm:h-10 sm:text-sm"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300 sm:text-[11px]">
                     Fecha de nacimiento
                   </label>
                   <input
                     type="date"
                     value={birthDate}
                     onChange={(e) => setBirthDate(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-base dark:border-slate-700 dark:bg-slate-800 sm:h-10 sm:text-xs"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300 sm:text-[11px]">
                     Grupo sanguíneo
                   </label>
                   <input
@@ -829,11 +886,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     value={bloodType}
                     onChange={(e) => setBloodType(e.target.value)}
                     placeholder="Ej: O+"
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-800 sm:h-10 sm:text-xs"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300 sm:text-[11px]">
                     Alergias
                   </label>
                   <input
@@ -841,14 +898,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     value={allergies}
                     onChange={(e) => setAllergies(e.target.value)}
                     placeholder="Ej: Penicilina"
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-800 sm:h-10 sm:text-xs"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300 sm:text-[11px]">
                     Obra social / Prepaga
                   </label>
                   <input
@@ -856,11 +913,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     value={healthInsurance}
                     onChange={(e) => setHealthInsurance(e.target.value)}
                     placeholder="Ej: OSDE 210 / PAMI / IOMA"
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-800 sm:h-10 sm:text-xs"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300 sm:text-[11px]">
                     Número de obra social / Afiliado
                   </label>
                   <input
@@ -868,7 +925,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     value={healthInsuranceNumber}
                     onChange={(e) => setHealthInsuranceNumber(e.target.value)}
                     placeholder="Ej: 3104-8821-04"
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-base dark:border-slate-700 dark:bg-slate-800 sm:h-10 sm:text-xs"
                   />
                 </div>
               </div>
@@ -932,6 +989,39 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 )}
               </div>
 
+              <div className="space-y-2.5 rounded-xl border border-amber-200/80 bg-amber-50/40 p-3.5 dark:border-amber-900/50 dark:bg-amber-950/20 sm:space-y-2 sm:p-3">
+                <div className="flex items-center gap-1.5">
+                  <MessageSquare className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400 sm:h-3.5 sm:w-3.5" />
+                  <label
+                    htmlFor="profile-caregiver-phone"
+                    className="text-xs font-semibold text-slate-800 dark:text-slate-200 sm:text-[11px]"
+                  >
+                    Cuidador (aviso SMS si no se toma la medicación)
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    id="profile-caregiver-name"
+                    type="text"
+                    value={caregiverName}
+                    onChange={(e) => setCaregiverName(e.target.value)}
+                    placeholder="Nombre del cuidador (Ej: Carlos Morales)"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-800 sm:h-10 sm:text-xs"
+                  />
+                  <input
+                    id="profile-caregiver-phone"
+                    type="tel"
+                    value={caregiverPhone}
+                    onChange={(e) => setCaregiverPhone(e.target.value)}
+                    placeholder="Número SMS / WhatsApp (Ej: +54 9 11 4555-0192)"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-base dark:border-slate-700 dark:bg-slate-800 sm:h-10 sm:text-xs"
+                  />
+                </div>
+                <p className="text-xs leading-snug text-slate-600 dark:text-slate-400 sm:text-[11px]">
+                  Se usará para preparar el mensaje con las medicaciones no tomadas si pasan 10 min sin confirmar.
+                </p>
+              </div>
+
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
@@ -992,7 +1082,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300 sm:text-[11px]">
                   Notas / Antecedentes del perfil
                 </label>
                 <input
@@ -1000,21 +1090,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Observaciones médicas generales..."
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-800 sm:h-10 sm:text-xs"
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-1">
+              <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
                 <button
                   type="button"
                   onClick={closeForm}
-                  className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 sm:h-9 sm:rounded-lg sm:text-xs"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="h-9 rounded-lg bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700"
+                  className="h-11 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 sm:h-9 sm:rounded-lg sm:text-xs"
                 >
                   {formMode === 'edit' ? 'Guardar cambios' : 'Crear perfil'}
                 </button>

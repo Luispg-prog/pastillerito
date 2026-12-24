@@ -9,7 +9,6 @@ import {
   Edit3,
   FileDown,
   Layers,
-  Music,
   PackagePlus,
   Pause,
   PauseCircle,
@@ -82,7 +81,9 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
   onTogglePause,
 }) => {
   const [search, setSearch] = useState('');
+  const [activeSectionTab, setActiveSectionTab] = useState<'toma' | 'stock'>('toma');
   const [filterMode, setFilterMode] = useState<'all' | 'daily' | 'low' | 'paused'>('all');
+  const [dailyGroupBy, setDailyGroupBy] = useState<'time' | 'name'>('time');
   const [mobileFilterMenuOpen, setMobileFilterMenuOpen] = useState(false);
   const [showMedModal, setShowMedModal] = useState(false);
   const [editingMed, setEditingMed] = useState<Medication | null>(null);
@@ -318,20 +319,97 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
   const dailySchedule = useMemo(() => {
     const items: {key: string; med: Medication; time: string}[] = [];
     for (const med of activeMeds) {
-      if (med.scheduleTimes.length === 0) {
+      const uniqueTimes = Array.from(
+        new Set(med.scheduleTimes.map((t) => t.trim()).filter(Boolean))
+      );
+      if (uniqueTimes.length === 0) {
         items.push({key: `${med.id}_libre`, med, time: ''});
       } else {
-        med.scheduleTimes.forEach((time, idx) => {
+        uniqueTimes.forEach((time, idx) => {
           items.push({key: `${med.id}_${idx}_${time}`, med, time});
         });
       }
     }
     return items.sort((a, b) => {
-      if (!a.time && !b.time) return a.med.name.localeCompare(b.med.name);
+      if (!a.time && !b.time) {
+        return formatMedicationTitle(a.med).localeCompare(formatMedicationTitle(b.med), 'es');
+      }
       if (!a.time) return 1;
       if (!b.time) return -1;
-      return a.time.localeCompare(b.time);
+      const byTime = a.time.localeCompare(b.time);
+      if (byTime !== 0) return byTime;
+      return formatMedicationTitle(a.med).localeCompare(formatMedicationTitle(b.med), 'es');
     });
+  }, [activeMeds]);
+
+  const dailyGroupsByTime = useMemo(() => {
+    const map = new Map<string, {time: string; items: {key: string; med: Medication}[]}>();
+    for (const item of dailySchedule) {
+      const timeKey = item.time || '';
+      const existing = map.get(timeKey);
+      if (existing) {
+        existing.items.push({key: item.key, med: item.med});
+      } else {
+        map.set(timeKey, {time: timeKey, items: [{key: item.key, med: item.med}]});
+      }
+    }
+    return Array.from(map.values())
+      .map((group) => ({
+        ...group,
+        items: [...group.items].sort((a, b) =>
+          formatMedicationTitle(a.med).localeCompare(formatMedicationTitle(b.med), 'es')
+        ),
+      }))
+      .sort((a, b) => {
+        if (!a.time && !b.time) return 0;
+        if (!a.time) return 1;
+        if (!b.time) return -1;
+        return a.time.localeCompare(b.time);
+      });
+  }, [dailySchedule]);
+
+  const dailyGroupsByName = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        groupKey: string;
+        displayName: string;
+        entries: {med: Medication; times: string[]}[];
+        allTimes: string[];
+      }
+    >();
+
+    for (const med of activeMeds) {
+      const title = formatMedicationTitle(med);
+      const groupKey = med.name.trim().toLowerCase() || title.toLowerCase();
+      const sortedTimes = Array.from(
+        new Set(med.scheduleTimes.map((t) => t.trim()).filter(Boolean))
+      ).sort((a, b) => a.localeCompare(b));
+
+      const existing = map.get(groupKey);
+      if (existing) {
+        existing.entries.push({med, times: sortedTimes});
+        for (const t of sortedTimes) {
+          if (!existing.allTimes.includes(t)) existing.allTimes.push(t);
+        }
+        existing.allTimes.sort((a, b) => a.localeCompare(b));
+      } else {
+        map.set(groupKey, {
+          groupKey,
+          displayName: existingNameForGroup(med),
+          entries: [{med, times: sortedTimes}],
+          allTimes: [...sortedTimes],
+        });
+      }
+    }
+
+    function existingNameForGroup(med: Medication): string {
+      return med.name.trim() || formatMedicationTitle(med);
+    }
+
+    return Array.from(map.values()).sort((a, b) =>
+      a.displayName.localeCompare(b.displayName, 'es')
+    );
   }, [activeMeds]);
 
   const filteredMeds = useMemo(() => {
@@ -358,92 +436,273 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
   );
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Stock y Tomas de Medicamentos
-          </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {activeMeds.length} medicamentos activos
-            {pausedMeds.length > 0 ? ` · ${pausedMeds.length} en pausa` : ''} · {lowStockCount} con stock bajo en {profile.name}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onOpenAlarmSettings}
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 text-sm font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
-          >
-            <Music className="h-4 w-4" />
-            Alarma y música
-          </button>
-          <button
-            type="button"
-            onClick={() => exportMedicationsPdf(profile, medications)}
-            disabled={medications.length === 0}
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 text-sm font-semibold text-blue-700 hover:bg-blue-100/80 disabled:opacity-50 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
-          >
-            <FileDown className="h-4 w-4" />
-            Exportar PDF
-          </button>
-          <button
-            type="button"
-            onClick={openNewModal}
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
-          >
-            <Plus className="h-4 w-4" />
-            Nuevo medicamento
-          </button>
-        </div>
-      </div>
-
-      {/* KPI Summary Row */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Activos diarios</p>
-          <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
-            {activeMeds.length}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Stock bajo</p>
-          <p
-            className={`mt-1 font-mono text-2xl font-bold tabular-nums ${
-              lowStockCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'
+    <div className="space-y-4 sm:space-y-5">
+      {/* Main Section Tabs: Toma / Stock */}
+      <div
+        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900"
+        role="tablist"
+        aria-label="Secciones de medicamentos"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSectionTab === 'toma'}
+          onClick={() => setActiveSectionTab('toma')}
+          className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors whitespace-nowrap ${
+            activeSectionTab === 'toma'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+          }`}
+        >
+          <Clock className="h-4 w-4 shrink-0" />
+          <span>Toma</span>
+          <span
+            className={`font-mono text-xs tabular-nums ${
+              activeSectionTab === 'toma'
+                ? 'text-blue-100'
+                : 'text-slate-400 dark:text-slate-500'
             }`}
           >
-            {lowStockCount}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Tomas registradas</p>
-          <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
-            {intakeLogs.length}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Unidades totales</p>
-          <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
-            {medications.reduce((sum, m) => sum + m.stock, 0)}
-          </p>
-        </div>
+            ({dailySchedule.length})
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSectionTab === 'stock'}
+          onClick={() => setActiveSectionTab('stock')}
+          className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors whitespace-nowrap ${
+            activeSectionTab === 'stock'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+          }`}
+        >
+          <Pill className="h-4 w-4 shrink-0" />
+          <span>Stock</span>
+          <span
+            className={`font-mono text-xs tabular-nums ${
+              activeSectionTab === 'stock'
+                ? 'text-blue-100'
+                : 'text-slate-400 dark:text-slate-500'
+            }`}
+          >
+            ({medications.length})
+          </span>
+        </button>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1 sm:max-w-sm">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar medicamento o droga..."
-            className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
-          />
+      {activeSectionTab === 'toma' ? (
+        /* First Tab: Toma — Daily Intakes Schedule */
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 sm:text-lg">
+                  Tomas diarias
+                </h2>
+                <span className="font-mono text-xs font-semibold tabular-nums text-blue-600 dark:text-blue-400">
+                  ({dailySchedule.length})
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Agrupadas por {dailyGroupBy === 'time' ? 'horario y nombre' : 'nombre y horario'}.
+              </p>
+            </div>
+
+            {dailySchedule.length > 0 && (
+              <div
+                className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800 sm:w-auto sm:shrink-0"
+                role="tablist"
+                aria-label="Agrupar tomas diarias"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={dailyGroupBy === 'time'}
+                  onClick={() => setDailyGroupBy('time')}
+                  className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap sm:h-9 ${
+                    dailyGroupBy === 'time'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Clock className="h-3.5 w-3.5 shrink-0" />
+                  Por horario
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={dailyGroupBy === 'name'}
+                  onClick={() => setDailyGroupBy('name')}
+                  className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap sm:h-9 ${
+                    dailyGroupBy === 'name'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Pill className="h-3.5 w-3.5 shrink-0" />
+                  Por nombre
+                </button>
+              </div>
+            )}
+          </div>
+
+          {dailySchedule.length === 0 ? (
+            <p className="py-10 text-center text-sm text-slate-400">
+              No hay tomas diarias activas en este perfil.
+            </p>
+          ) : dailyGroupBy === 'time' ? (
+            <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-2">
+              {dailyGroupsByTime.map((group) => (
+                <div
+                  key={group.time || 'libre'}
+                  className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/70">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-sm font-bold tabular-nums text-blue-600 dark:text-blue-400 sm:text-xs">
+                      <Clock className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
+                      {group.time || 'Horario libre'}
+                    </span>
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400 sm:text-[11px]">
+                      {group.items.length} {group.items.length === 1 ? 'toma' : 'tomas'}
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {group.items.map(({key, med}) => (
+                      <li
+                        key={key}
+                        className="flex items-center justify-between gap-3 px-3.5 py-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[15px] font-semibold leading-snug text-slate-800 dark:text-slate-200 sm:text-sm">
+                            {formatMedicationTitle(med)}
+                          </p>
+                          <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                            {med.dosePerIntake} {med.unit} · Stock: {med.stock}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onLogIntake(med.id)}
+                          disabled={med.stock < med.dosePerIntake}
+                          className="inline-flex h-10 shrink-0 items-center rounded-lg bg-blue-600 px-3.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 whitespace-nowrap sm:h-9"
+                        >
+                          Tomar
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-2">
+              {dailyGroupsByName.map((group) => (
+                <div
+                  key={group.groupKey}
+                  className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/70">
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-[15px] font-bold text-slate-900 dark:text-slate-100 sm:text-sm">
+                      <Pill className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400 sm:h-3.5 sm:w-3.5" />
+                      <span className="truncate">{group.displayName}</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-xs font-medium tabular-nums text-slate-500 dark:text-slate-400 sm:text-[11px]">
+                      {group.allTimes.length > 0
+                        ? `${group.allTimes.length} ${group.allTimes.length === 1 ? 'horario' : 'horarios'}`
+                        : 'Libre'}
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {group.entries.map(({med, times}) => (
+                      <li
+                        key={med.id}
+                        className="flex items-center justify-between gap-3 px-3.5 py-3"
+                      >
+                        <div className="min-w-0">
+                          {group.entries.length > 1 && (
+                            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                              {formatMedicationTitle(med)}
+                            </p>
+                          )}
+                          <p className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-sm font-bold tabular-nums text-blue-600 dark:text-blue-400 sm:text-xs">
+                            <Clock className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
+                            {times.length > 0 ? times.join(' · ') : 'Horario libre'}
+                          </p>
+                          <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                            {med.dosage ? `${med.dosage} · ` : ''}
+                            {med.dosePerIntake} {med.unit} · Stock: {med.stock}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onLogIntake(med.id)}
+                          disabled={med.stock < med.dosePerIntake}
+                          className="inline-flex h-10 shrink-0 items-center rounded-lg bg-blue-600 px-3.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 whitespace-nowrap sm:h-9"
+                        >
+                          Tomar
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <div className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <Bell className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+              <span className="truncate">
+                {alarmSettings.enabled
+                  ? getToneLabel(alarmSettings.toneId, alarmSettings.customAudioName)
+                  : 'Alarma desactivada'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenAlarmSettings}
+              className="shrink-0 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            >
+              Elegir música
+            </button>
+          </div>
         </div>
+      ) : (
+        /* Second Tab: Stock — Actions, Filters, All Medications + Recent Intakes */
+        <>
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end sm:gap-2.5">
+            <button
+              type="button"
+              onClick={() => exportMedicationsPdf(profile, medications)}
+              disabled={medications.length === 0}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3 text-[13px] font-semibold text-blue-700 hover:bg-blue-100/80 disabled:opacity-50 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap sm:px-4 sm:text-sm"
+            >
+              <FileDown className="h-4 w-4 shrink-0" />
+              Exportar PDF
+            </button>
+            <button
+              type="button"
+              onClick={openNewModal}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 text-[13px] font-semibold text-white hover:bg-blue-700 whitespace-nowrap sm:px-4 sm:text-sm"
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              Nuevo medicamento
+            </button>
+          </div>
+
+          {/* Filter Toolbar */}
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1 sm:max-w-sm">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar medicamento o droga..."
+                className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900 sm:h-10 sm:text-sm"
+              />
+            </div>
         {(() => {
           const filterOptions: {
             id: 'all' | 'daily' | 'low' | 'paused';
@@ -466,7 +725,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                   type="button"
                   onClick={() => setMobileFilterMenuOpen((prev) => !prev)}
                   aria-expanded={mobileFilterMenuOpen}
-                  className="flex h-10 w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700/70"
+                  className="flex h-11 w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-[13px] font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700/70"
                 >
                   <span>
                     Ver:{' '}
@@ -493,7 +752,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                             setFilterMode(opt.id);
                             setMobileFilterMenuOpen(false);
                           }}
-                          className={`flex h-9 w-full items-center justify-between rounded-lg px-3 text-xs font-semibold transition-colors ${
+                          className={`flex h-10 w-full items-center justify-between rounded-lg px-3 text-[13px] font-semibold transition-colors ${
                             active
                               ? 'bg-blue-600 text-white shadow-sm'
                               : 'text-slate-700 hover:bg-slate-200/70 dark:text-slate-200 dark:hover:bg-slate-700/70'
@@ -563,29 +822,31 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                 return (
                   <div
                     key={med.id}
-                    className={`p-5 transition-colors ${
+                    className={`p-4 sm:p-5 transition-colors ${
                       isPaused ? 'bg-slate-50/75 dark:bg-slate-950/40' : ''
                     }`}
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                       <div className={`min-w-0 flex-1 ${isPaused ? 'opacity-75' : ''}`}>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-slate-500 dark:text-slate-400 sm:text-xs">
                           <span>{med.genericName || med.presentation}</span>
                           {!isPaused && med.scheduleTimes.length > 0 && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-1 font-mono">
-                                <Clock className="h-3 w-3" />
+                              <span className="inline-flex items-center gap-1 font-mono font-medium text-slate-700 dark:text-slate-300">
+                                <Clock className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                                 {med.scheduleTimes.join(' / ')}
                               </span>
                             </>
                           )}
                         </div>
-                        <h3 className="mt-1 text-base font-bold text-slate-900 dark:text-slate-100">
+                        <h3 className="mt-1 text-[17px] font-bold leading-snug text-slate-900 dark:text-slate-100 sm:text-base">
                           {formatMedicationTitle(med)}
                         </h3>
                         {med.notes && (
-                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{med.notes}</p>
+                          <p className="mt-1 text-[13px] leading-snug text-slate-500 dark:text-slate-400 sm:text-xs">
+                            {med.notes}
+                          </p>
                         )}
                         {(() => {
                           const activeBatches = sortBatchesFEFO(med.batches ?? []).filter(
@@ -595,7 +856,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                           const primary = activeBatches[0];
                           const expStatus = getBatchExpirationStatus(primary.expirationDate);
                           return (
-                            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] sm:text-xs">
                               <span
                                 className={`inline-flex items-center gap-1 font-mono font-semibold ${
                                   expStatus === 'expired'
@@ -621,14 +882,14 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                         })()}
                       </div>
 
-                      <div className="text-right">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 pt-0.5 text-left sm:block sm:shrink-0 sm:pt-0 sm:text-right">
                         <div className="font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
                           {med.stock}{' '}
-                          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 sm:text-xs">
                             {med.unit}
                           </span>
                         </div>
-                        <div className="mt-0.5 flex items-center justify-end gap-1 text-xs font-medium">
+                        <div className="flex items-center justify-start gap-1 text-[13px] font-medium sm:mt-0.5 sm:justify-end sm:text-xs">
                           {isPaused ? (
                             <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
                               <PauseCircle className="h-3.5 w-3.5" />
@@ -654,8 +915,8 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                    <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-3 dark:border-slate-800 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
+                      <span className="text-[13px] text-slate-500 dark:text-slate-400 sm:text-xs">
                         {isPaused ? (
                           'Tomas diarias suspendidas'
                         ) : (
@@ -673,9 +934,9 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onTogglePause(med.id)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
+                            className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap sm:h-9 sm:w-auto sm:rounded-lg sm:px-3 sm:text-xs"
                           >
-                            <Play className="h-3.5 w-3.5" />
+                            <Play className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                             Reanudar
                           </button>
                         ) : (
@@ -683,7 +944,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                             type="button"
                             onClick={() => onLogIntake(med.id)}
                             disabled={med.stock < med.dosePerIntake}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 whitespace-nowrap"
+                            className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40 whitespace-nowrap sm:h-9 sm:w-auto sm:rounded-lg sm:px-3 sm:text-xs"
                           >
                             Registrar toma (-{med.dosePerIntake})
                           </button>
@@ -696,18 +957,18 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                             setRestockLotNumber('');
                             setRestockLotExp('');
                           }}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
+                          className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-[13px] font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap sm:h-9 sm:flex-none sm:text-xs"
                         >
-                          <PackagePlus className="h-3.5 w-3.5" />
+                          <PackagePlus className="h-3.5 w-3.5 shrink-0" />
                           Reponer
                         </button>
                         <button
                           type="button"
                           onClick={() => setBatchesModalMedId(med.id)}
                           title="Ver o agregar lotes, vencimientos e historial"
-                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
+                          className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-[13px] font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap sm:h-9 sm:flex-none sm:text-xs"
                         >
-                          <Layers className="h-3.5 w-3.5" />
+                          <Layers className="h-3.5 w-3.5 shrink-0" />
                           Lotes{med.batches && med.batches.length > 0 ? ` (${med.batches.length})` : ''}
                         </button>
                         {!isPaused && (
@@ -715,9 +976,9 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                             type="button"
                             onClick={() => onTogglePause(med.id)}
                             title="Pausar medicamento (ocultar de tomas diarias)"
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
+                            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-[13px] font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap sm:h-9 sm:flex-none sm:text-xs"
                           >
-                            <Pause className="h-3.5 w-3.5" />
+                            <Pause className="h-3.5 w-3.5 shrink-0" />
                             Pausar
                           </button>
                         )}
@@ -725,17 +986,17 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                           type="button"
                           onClick={() => openEditModal(med)}
                           aria-label={`Editar ${med.name}`}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50"
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 sm:h-9 sm:w-9"
                         >
-                          <Edit3 className="h-3.5 w-3.5" />
+                          <Edit3 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => onDeleteMedication(med.id)}
                           aria-label={`Eliminar ${med.name}`}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:hover:bg-red-950/40 dark:hover:text-red-400 sm:h-9 sm:w-9"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         </button>
                       </div>
                     </div>
@@ -746,77 +1007,9 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
           )}
         </div>
 
-        {/* Right Sidebar: Tomas Diarias + Recent Intake History */}
+        {/* Right Sidebar: Recent Intake History */}
         <div className="space-y-6">
-          {/* Active Daily Intakes Schedule (excludes paused meds) */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Tomas diarias
-              </h2>
-              <span className="font-mono text-xs font-semibold tabular-nums text-blue-600 dark:text-blue-400">
-                {dailySchedule.length}
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Solo medicamentos activos en esquema diario.
-            </p>
-
-            {dailySchedule.length === 0 ? (
-              <p className="mt-5 text-center text-xs text-slate-400">
-                No hay tomas diarias activas en este perfil.
-              </p>
-            ) : (
-              <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
-                {dailySchedule.map(({key, med, time}) => (
-                  <li key={key} className="flex items-center justify-between gap-3 py-2.5">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold tabular-nums text-blue-600 dark:text-blue-400">
-                          {time || 'Libre'}
-                        </span>
-                        <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-200">
-                          {formatMedicationTitle(med)}
-                        </p>
-                      </div>
-                      <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                        {med.dosePerIntake} {med.unit} · Stock: {med.stock}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onLogIntake(med.id)}
-                      disabled={med.stock < med.dosePerIntake}
-                      className="inline-flex h-8 shrink-0 items-center rounded-lg bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:opacity-40 whitespace-nowrap"
-                    >
-                      Tomar
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-              <div className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                <Bell className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-                <span className="truncate">
-                  {alarmSettings.enabled
-                    ? getToneLabel(alarmSettings.toneId, alarmSettings.customAudioName)
-                    : 'Alarma desactivada'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenAlarmSettings}
-                className="shrink-0 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
-              >
-                Elegir música
-              </button>
-            </div>
-          </div>
-
-          {/* Recent Intake History */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Últimas tomas registradas
             </h2>
@@ -833,10 +1026,10 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                 {recentLogs.map((log) => (
                   <li key={log.id} className="flex items-center justify-between gap-3 py-3">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      <p className="text-sm font-semibold leading-snug text-slate-800 dark:text-slate-200 sm:truncate">
                         {log.medicationName}
                       </p>
-                      <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                      <p className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400 sm:text-[11px]">
                         {new Date(log.takenAt).toLocaleString('es-AR', {
                           day: '2-digit',
                           month: '2-digit',
@@ -855,6 +1048,8 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* Add/Edit Medication Modal */}
       {showMedModal && (

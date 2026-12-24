@@ -30,6 +30,8 @@ export interface Profile {
   emergencyContactName?: string;
   emergencyContactPhone?: string;
   emergencyContacts?: EmergencyContact[];
+  caregiverName?: string;
+  caregiverPhone?: string;
   healthInsurance?: string;
   healthInsuranceNumber?: string;
   pathologies?: PatientPathology[];
@@ -210,5 +212,32 @@ export interface AlarmSettings {
   volume: number;
   snoozeMinutes: number;
   useNotifications: boolean;
+  caregiverAlertEnabled: boolean;
+  caregiverDelayMinutes: number;
+  caregiverName?: string;
+  caregiverPhone?: string;
 }
 
+export type SnoozedAlarmItem =
+  | {kind: 'med'; medId: string; scheduledTime: string; triggerAt: number}
+  | {
+      kind: 'event';
+      eventId: string;
+      daysRemaining: number;
+      scheduledTime: string;
+      triggerAt: number;
+    };
+
+export interface PendingMissedDoseAlert {
+  id: string;
+  profileId: string;
+  scheduledTime: string;
+  firstTriggeredAt: number;
+  escalateAt: number;
+  medIds: string[];
+  triggered: boolean;
+  sentAt?: string;
+  autoSendStatus?: 'sending' | 'sent' | 'not_configured' | 'failed' | 'no_phone';
+  autoSendChannel?: 'sms' | 'whatsapp';
+  autoSendError?: string;
+}
