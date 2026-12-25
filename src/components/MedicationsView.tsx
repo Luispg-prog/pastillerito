@@ -26,6 +26,7 @@ import {
   IntakeLog,
   Medication,
   MedicationBatch,
+  MedicationRecurrenceType,
   Profile,
 } from '../types';
 import {
@@ -35,6 +36,14 @@ import {
   stopAlarmPlayback,
 } from '../utils/alarmAudio';
 import {listCustomAlarmAudios, StoredAlarmAudioRecord} from '../utils/fileDb';
+import {
+  WEEKDAY_OPTIONS,
+  formatIsoDateShort,
+  getAverageDailyTakes,
+  getRecurrenceShortLabel,
+  isMedicationDueOnDate,
+  normalizeMedicationRecurrence,
+} from '../utils/medicationSchedule';
 import {exportMedicationsPdf} from '../utils/pdfExport';
 import {
   createId,
@@ -125,6 +134,13 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
   const [unit, setUnit] = useState('comp.');
   const [dosePerIntake, setDosePerIntake] = useState('1');
   const [scheduleTimesText, setScheduleTimesText] = useState('08:00, 20:00');
+  const [recurrenceType, setRecurrenceType] = useState<MedicationRecurrenceType>('daily');
+  const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>([]);
+  const [recurrenceMonthDays, setRecurrenceMonthDays] = useState<number[]>([]);
+  const [recurrenceDates, setRecurrenceDates] = useState<string[]>([]);
+  const [recurrenceDateDraft, setRecurrenceDateDraft] = useState('');
+  const [recurrenceRepeatYearly, setRecurrenceRepeatYearly] = useState(false);
+  const [recurrenceError, setRecurrenceError] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [paused, setPaused] = useState(false);
   const [medAlarmChoice, setMedAlarmChoice] = useState<string>('default');
@@ -158,6 +174,13 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     setUnit('comp.');
     setDosePerIntake('1');
     setScheduleTimesText('08:00, 20:00');
+    setRecurrenceType('daily');
+    setRecurrenceWeekdays([]);
+    setRecurrenceMonthDays([]);
+    setRecurrenceDates([]);
+    setRecurrenceDateDraft('');
+    setRecurrenceRepeatYearly(false);
+    setRecurrenceError(null);
     setNotes('');
     setPaused(false);
     setMedAlarmChoice('default');
@@ -181,6 +204,14 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     setUnit(med.unit);
     setDosePerIntake(String(med.dosePerIntake));
     setScheduleTimesText(med.scheduleTimes.join(', '));
+    const rec = med.scheduleRecurrence;
+    setRecurrenceType(rec?.type ?? 'daily');
+    setRecurrenceWeekdays(rec?.weekdays ? [...rec.weekdays] : []);
+    setRecurrenceMonthDays(rec?.monthDays ? [...rec.monthDays] : []);
+    setRecurrenceDates(rec?.specificDates ? [...rec.specificDates] : []);
+    setRecurrenceDateDraft('');
+    setRecurrenceRepeatYearly(Boolean(rec?.repeatYearly));
+    setRecurrenceError(null);
     setNotes(med.notes);
     setPaused(Boolean(med.paused));
     setMedAlarmChoice(encodeMedAlarmChoice(med.alarmToneId, med.alarmCustomAudioId));
@@ -267,9 +298,64 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     }
   };
 
+  const handleToggleWeekday = (dayValue: number) => {
+    setRecurrenceError(null);
+    setRecurrenceWeekdays((prev) =>
+      prev.includes(dayValue) ? prev.filter((d) => d !== dayValue) : [...prev, dayValue]
+    );
+  };
+
+  const handleToggleMonthDay = (dayOfMonth: number) => {
+    setRecurrenceError(null);
+    setRecurrenceMonthDays((prev) =>
+      prev.includes(dayOfMonth)
+        ? prev.filter((d) => d !== dayOfMonth)
+        : [...prev, dayOfMonth].sort((a, b) => a - b)
+    );
+  };
+
+  const handleAddSpecificDate = () => {
+    const picked = recurrenceDateDraft.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(picked)) return;
+    setRecurrenceError(null);
+    setRecurrenceDates((prev) =>
+      prev.includes(picked) ? prev : [...prev, picked].sort((a, b) => a.localeCompare(b))
+    );
+    setRecurrenceDateDraft('');
+  };
+
+  const handleRemoveSpecificDate = (iso: string) => {
+    setRecurrenceDates((prev) => prev.filter((d) => d !== iso));
+  };
+
   const handleSaveForm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+
+    let finalDates = [...recurrenceDates];
+    const pendingDate = recurrenceDateDraft.trim();
+    if (
+      recurrenceType === 'dates' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(pendingDate) &&
+      !finalDates.includes(pendingDate)
+    ) {
+      finalDates = [...finalDates, pendingDate].sort((a, b) => a.localeCompare(b));
+    }
+
+    if (recurrenceType === 'weekly' && recurrenceWeekdays.length === 0) {
+      setRecurrenceError('Selecciona al menos un día de la semana.');
+      return;
+    }
+    if (recurrenceType === 'monthly' && recurrenceMonthDays.length === 0) {
+      setRecurrenceError('Selecciona al menos un día del mes.');
+      return;
+    }
+    if (recurrenceType === 'dates' && finalDates.length === 0) {
+      setRecurrenceError('Agrega al menos una fecha.');
+      return;
+    }
+    setRecurrenceError(null);
+
     stopAlarmPlayback();
     setPreviewingMedTone(false);
     const times = scheduleTimesText
@@ -277,6 +363,14 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
       .map((s) => s.trim())
       .filter(Boolean);
     const {alarmToneId, alarmCustomAudioId} = resolveMedAlarmSelection();
+
+    const normalizedRecurrence = normalizeMedicationRecurrence({
+      type: recurrenceType,
+      weekdays: recurrenceType === 'weekly' ? recurrenceWeekdays : undefined,
+      monthDays: recurrenceType === 'monthly' ? recurrenceMonthDays : undefined,
+      specificDates: recurrenceType === 'dates' ? finalDates : undefined,
+      repeatYearly: recurrenceType === 'dates' ? recurrenceRepeatYearly : undefined,
+    });
 
     let finalBatches = [...batchesDraft];
     const pendingQty = Number(draftLotQty) || 0;
@@ -312,6 +406,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
         unit: unit.trim() || 'u.',
         dosePerIntake: Math.max(0.25, Number(dosePerIntake) || 1),
         scheduleTimes: times,
+        scheduleRecurrence: normalizedRecurrence,
         notes: notes.trim(),
         paused,
         alarmToneId,
@@ -338,9 +433,14 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     [activeMeds]
   );
 
+  const dailyMedsToday = useMemo(
+    () => activeMeds.filter((m) => isMedicationDueOnDate(m, todayKey)),
+    [activeMeds, todayKey]
+  );
+
   const dailySchedule = useMemo(() => {
     const items: {key: string; med: Medication; time: string}[] = [];
-    for (const med of activeMeds) {
+    for (const med of dailyMedsToday) {
       const uniqueTimes = Array.from(
         new Set(med.scheduleTimes.map((t) => t.trim()).filter(Boolean))
       );
@@ -362,7 +462,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
       if (byTime !== 0) return byTime;
       return formatMedicationTitle(a.med).localeCompare(formatMedicationTitle(b.med), 'es');
     });
-  }, [activeMeds]);
+  }, [dailyMedsToday]);
 
   const dailyGroupsByTime = useMemo(() => {
     const map = new Map<string, {time: string; items: {key: string; med: Medication}[]}>();
@@ -401,7 +501,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
       }
     >();
 
-    for (const med of activeMeds) {
+    for (const med of dailyMedsToday) {
       const title = formatMedicationTitle(med);
       const groupKey = med.name.trim().toLowerCase() || title.toLowerCase();
       const sortedTimes = Array.from(
@@ -432,7 +532,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     return Array.from(map.values()).sort((a, b) =>
       a.displayName.localeCompare(b.displayName, 'es')
     );
-  }, [activeMeds]);
+  }, [dailyMedsToday]);
 
   const filteredMeds = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -645,6 +745,15 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                             </p>
                             <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
                               {med.dosePerIntake} {med.unit} · Stock: {med.stock}
+                              {(() => {
+                                const recLabel = getRecurrenceShortLabel(med.scheduleRecurrence);
+                                return recLabel ? (
+                                  <span className="font-sans text-slate-500 dark:text-slate-400">
+                                    {' '}
+                                    · {recLabel}
+                                  </span>
+                                ) : null;
+                              })()}
                             </p>
                           </div>
                           <button
@@ -728,6 +837,15 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                             <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
                               {med.dosage ? `${med.dosage} · ` : ''}
                               {med.dosePerIntake} {med.unit} · Stock: {med.stock}
+                              {(() => {
+                                const recLabel = getRecurrenceShortLabel(med.scheduleRecurrence);
+                                return recLabel ? (
+                                  <span className="font-sans text-slate-500 dark:text-slate-400">
+                                    {' '}
+                                    · {recLabel}
+                                  </span>
+                                ) : null;
+                              })()}
                             </p>
                           </div>
                           <button
@@ -925,8 +1043,10 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                 const isPaused = Boolean(med.paused);
                 const isOut = med.stock <= 0;
                 const isLow = med.stock <= med.minStock;
-                const dailyUsage = med.dosePerIntake * Math.max(1, med.scheduleTimes.length);
-                const estDays = dailyUsage > 0 ? Math.floor(med.stock / dailyUsage) : 0;
+                const avgDailyTakes = getAverageDailyTakes(med);
+                const dailyUsage = med.dosePerIntake * avgDailyTakes;
+                const estDays = dailyUsage > 0 ? Math.floor(med.stock / dailyUsage) : null;
+                const recLabel = getRecurrenceShortLabel(med.scheduleRecurrence);
 
                 return (
                   <div
@@ -939,12 +1059,17 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                       <div className={`min-w-0 flex-1 ${isPaused ? 'opacity-75' : ''}`}>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-slate-500 dark:text-slate-400 sm:text-xs">
                           <span>{med.genericName || med.presentation}</span>
-                          {!isPaused && med.scheduleTimes.length > 0 && (
+                          {!isPaused && (med.scheduleTimes.length > 0 || recLabel) && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-1 font-mono font-medium text-slate-700 dark:text-slate-300">
-                                <Clock className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+                              <span className="inline-flex flex-wrap items-center gap-1 font-mono font-medium text-slate-700 dark:text-slate-300">
+                                <Clock className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
                                 {med.scheduleTimes.join(' / ')}
+                                {recLabel && (
+                                  <span className="font-sans text-slate-500 dark:text-slate-400">
+                                    {med.scheduleTimes.length > 0 ? ` · ${recLabel}` : recLabel}
+                                  </span>
+                                )}
                               </span>
                             </>
                           )}
@@ -1012,12 +1137,17 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                           ) : isLow ? (
                             <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
                               <AlertTriangle className="h-3.5 w-3.5" />
-                              Stock bajo · ~{estDays}d
+                              {estDays !== null ? `Stock bajo · ~${estDays}d` : 'Stock bajo'}
                             </span>
-                          ) : (
+                          ) : estDays !== null ? (
                             <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
                               <CheckCircle2 className="h-3.5 w-3.5" />
                               ~{estDays} días restantes
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300">
+                              <Calendar className="h-3.5 w-3.5" />
+                              Fechas programadas
                             </span>
                           )}
                         </div>
@@ -1306,6 +1436,189 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                     className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
                   />
                 </div>
+              </div>
+
+              {/* Recurrence / Frequency Picker */}
+              <div className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/40">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                  <Calendar className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                  <span>Frecuencia de toma</span>
+                </div>
+
+                <div
+                  className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1 dark:bg-slate-800 sm:grid-cols-4"
+                  role="tablist"
+                  aria-label="Frecuencia de toma"
+                >
+                  {(
+                    [
+                      {id: 'daily', label: 'Diario'},
+                      {id: 'weekly', label: 'Por semana'},
+                      {id: 'monthly', label: 'Por mes'},
+                      {id: 'dates', label: 'Fechas'},
+                    ] as {id: MedicationRecurrenceType; label: string}[]
+                  ).map((opt) => {
+                    const active = recurrenceType === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setRecurrenceError(null);
+                          setRecurrenceType(opt.id);
+                          if (opt.id === 'weekly' && recurrenceWeekdays.length === 0) {
+                            setRecurrenceWeekdays([new Date().getDay()]);
+                          } else if (opt.id === 'monthly' && recurrenceMonthDays.length === 0) {
+                            setRecurrenceMonthDays([new Date().getDate()]);
+                          }
+                        }}
+                        className={`h-9 rounded-lg px-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-blue-600 text-white shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {recurrenceType === 'daily' && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Se muestra en Tomas diarias y suena la alarma todos los días en los horarios indicados.
+                  </p>
+                )}
+
+                {recurrenceType === 'weekly' && (
+                  <div className="space-y-2">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Elige los días de la semana en que corresponde tomarlo:
+                    </p>
+                    <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+                      {WEEKDAY_OPTIONS.map((day) => {
+                        const selected = recurrenceWeekdays.includes(day.value);
+                        return (
+                          <button
+                            key={day.value}
+                            type="button"
+                            onClick={() => handleToggleWeekday(day.value)}
+                            aria-pressed={selected}
+                            title={day.label}
+                            className={`flex h-10 items-center justify-center rounded-lg border text-xs font-semibold transition-colors ${
+                              selected
+                                ? 'border-blue-600 bg-blue-600 text-white'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            {day.short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {recurrenceType === 'monthly' && (
+                  <div className="space-y-2">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Toca uno o varios días del mes (1 al 31):
+                    </p>
+                    <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+                      {Array.from({length: 31}, (_, idx) => idx + 1).map((dayNum) => {
+                        const selected = recurrenceMonthDays.includes(dayNum);
+                        return (
+                          <button
+                            key={dayNum}
+                            type="button"
+                            onClick={() => handleToggleMonthDay(dayNum)}
+                            aria-pressed={selected}
+                            className={`flex h-9 items-center justify-center rounded-lg border font-mono text-xs font-semibold tabular-nums transition-colors ${
+                              selected
+                                ? 'border-blue-600 bg-blue-600 text-white'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            {dayNum}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {recurrenceMonthDays.length > 0 && (
+                      <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        Días elegidos: <span className="font-mono font-semibold">{[...recurrenceMonthDays].sort((a, b) => a - b).join(', ')}</span>
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {recurrenceType === 'dates' && (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <input
+                        type="date"
+                        value={recurrenceDateDraft}
+                        onChange={(e) => setRecurrenceDateDraft(e.target.value)}
+                        className="h-10 w-full min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddSpecificDate}
+                        disabled={!recurrenceDateDraft}
+                        className="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 disabled:opacity-50 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 sm:w-auto"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Agregar fecha
+                      </button>
+                    </div>
+
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={recurrenceRepeatYearly}
+                        onChange={(e) => setRecurrenceRepeatYearly(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                      />
+                      Repetir estas fechas todos los años
+                    </label>
+
+                    {recurrenceDates.length > 0 && (
+                      <ul className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+                        {recurrenceDates.map((iso) => (
+                          <li
+                            key={iso}
+                            className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                          >
+                            <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                              {formatIsoDateShort(iso, recurrenceRepeatYearly)}
+                              {recurrenceRepeatYearly && (
+                                <span className="ml-1.5 font-sans font-normal text-slate-500 dark:text-slate-400">
+                                  (cada año)
+                                </span>
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSpecificDate(iso)}
+                              aria-label={`Quitar fecha ${iso}`}
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {recurrenceError && (
+                  <p className="text-xs font-semibold text-red-600 dark:text-red-400">
+                    {recurrenceError}
+                  </p>
+                )}
               </div>
 
               <div>

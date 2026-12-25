@@ -66,6 +66,16 @@ export interface MedicationBatchEvent {
   notes?: string;
 }
 
+export type MedicationRecurrenceType = 'daily' | 'weekly' | 'monthly' | 'dates';
+
+export interface MedicationRecurrence {
+  type: MedicationRecurrenceType;
+  weekdays?: number[];
+  monthDays?: number[];
+  specificDates?: string[];
+  repeatYearly?: boolean;
+}
+
 export interface Medication {
   id: string;
   profileId: string;
@@ -78,6 +88,7 @@ export interface Medication {
   unit: string;
   dosePerIntake: number;
   scheduleTimes: string[];
+  scheduleRecurrence?: MedicationRecurrence;
   notes: string;
   paused?: boolean;
   alarmToneId?: AlarmToneId;

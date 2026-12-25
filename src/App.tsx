@@ -66,6 +66,7 @@ import {
   showSystemNotification,
   startAlarmClockWorker,
 } from './utils/backgroundNotifications';
+import {isMedicationDueOnDate} from './utils/medicationSchedule';
 import {
   deleteAttachmentBlob,
   getCustomAlarmAudio,
@@ -433,7 +434,7 @@ export default function App() {
         // 2. Check active medication schedule times due now or within 15-min catch-up window
         const keysToMark: string[] = [];
         for (const med of profileMeds) {
-          if (med.paused) continue;
+          if (med.paused || !isMedicationDueOnDate(med, nowDate)) continue;
           for (const rawTime of med.scheduleTimes) {
             const schedTime = normalizeScheduleTime(rawTime);
             if (!schedTime || !isScheduledTimeDueNow(schedTime, nowDate, 15)) continue;

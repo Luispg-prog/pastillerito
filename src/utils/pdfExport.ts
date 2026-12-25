@@ -2,6 +2,7 @@ import {jsPDF} from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {ClinicalEntry, Medication, Profile} from '../types';
 import {formatClinicalVitalsForPdf} from './clinicalVitals';
+import {getRecurrenceShortLabel} from './medicationSchedule';
 import {
   getProfileEmergencyContacts,
   getProfilePathologies,
@@ -97,6 +98,8 @@ export function exportMedicationsPdf(profile: Profile, medications: Medication[]
     const lotSummary = nextBatch
       ? `${nextBatch.lotNumber}${nextBatch.expirationDate ? ` (Vto. ${nextBatch.expirationDate})` : ''}${activeBatches.length > 1 ? ` +${activeBatches.length - 1}` : ''}`
       : '—';
+    const recLabel = getRecurrenceShortLabel(med.scheduleRecurrence);
+    const baseTimes = med.scheduleTimes.join(', ') || 'Según necesidad';
     return [
       med.name,
       med.genericName || '—',
@@ -104,7 +107,7 @@ export function exportMedicationsPdf(profile: Profile, medications: Medication[]
       `${med.stock} ${med.unit}`,
       lotSummary,
       `${med.dosePerIntake} ${med.unit}`,
-      med.paused ? 'En pausa' : med.scheduleTimes.join(', ') || 'Según necesidad',
+      med.paused ? 'En pausa' : recLabel ? `${baseTimes} (${recLabel})` : baseTimes,
       med.paused ? 'En pausa' : med.stock <= med.minStock ? 'Stock bajo' : 'Normal',
     ];
   });

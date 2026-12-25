@@ -11,6 +11,7 @@ import {
   Pill,
 } from 'lucide-react';
 import {Medication, Profile} from '../types';
+import {getAverageDailyTakes} from '../utils/medicationSchedule';
 import {formatMedicationTitle} from '../utils/storage';
 
 interface CalculatorsViewProps {
@@ -65,7 +66,7 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
     });
 
     return sorted.map((med) => {
-      const takes = Math.max(1, med.scheduleTimes.length);
+      const takes = getAverageDailyTakes(med);
       const dailyUsage = Number((med.dosePerIntake * takes).toFixed(2));
       const daysAvailable =
         dailyUsage > 0 && med.stock > 0 ? Math.floor(med.stock / dailyUsage) : 0;
@@ -130,10 +131,10 @@ export const CalculatorsView: React.FC<CalculatorsViewProps> = ({
   }, [desiredMg, concMg, concMl]);
 
   const handleLoadIntoManualCalculator = (med: Medication) => {
-    const takes = Math.max(1, med.scheduleTimes.length);
+    const takes = getAverageDailyTakes(med);
     setTotalStock(String(med.stock));
     setDosePerTake(String(med.dosePerIntake));
-    setTakesPerDay(String(takes));
+    setTakesPerDay(String(takes > 0 ? Number(takes.toFixed(2)) : 1));
     setLoadedMedLabel(formatMedicationTitle(med));
   };
 
