@@ -548,7 +548,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
               <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
                 <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  Cuidador (aviso SMS si no se toma la medicación)
+                  Cuidador
                 </p>
                 {viewingProfile.caregiverPhone ? (
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -579,7 +579,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </div>
                 ) : (
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Sin número de cuidador cargado (se usará el primer contacto de emergencia).
+                    Sin número de cuidador cargado.
                   </p>
                 )}
               </div>
@@ -996,7 +996,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     htmlFor="profile-caregiver-phone"
                     className="text-xs font-semibold text-slate-800 dark:text-slate-200 sm:text-[11px]"
                   >
-                    Cuidador (aviso SMS si no se toma la medicación)
+                    Cuidador
                   </label>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1018,7 +1018,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   />
                 </div>
                 <p className="text-xs leading-snug text-slate-600 dark:text-slate-400 sm:text-[11px]">
-                  Se usará para preparar el mensaje con las medicaciones no tomadas si pasan 10 min sin confirmar.
+                  Quedará accesible desde Ver perfil para llamar o enviar SMS.
                 </p>
               </div>
 

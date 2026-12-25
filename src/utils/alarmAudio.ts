@@ -60,6 +60,110 @@ let activeNodes: AudioNode[] = [];
 let currentlyPlaying = false;
 let playbackGeneration = 0;
 
+const presetBufferCache = new Map<string, AudioBuffer>();
+let silentKeepAliveEl: HTMLAudioElement | null = null;
+let silentKeepAliveDesired = false;
+let silentKeepAliveUrl: string | null = null;
+
+function createSilentWavBlobUrl(): string {
+  const sampleRate = 8000;
+  const numSamples = sampleRate; // 1 second of silence
+  const buffer = new ArrayBuffer(44 + numSamples);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true); // 8-bit unsigned PCM
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples, true);
+  for (let i = 0; i < numSamples; i++) {
+    view.setUint8(44 + i, 128); // silence midpoint
+  }
+  return URL.createObjectURL(new Blob([buffer], {type: 'audio/wav'}));
+}
+
+export function setBackgroundAudioKeepAlive(enabled: boolean): void {
+  silentKeepAliveDesired = enabled;
+  if (typeof window === 'undefined') return;
+  if (!enabled) {
+    if (silentKeepAliveEl) {
+      try {
+        silentKeepAliveEl.pause();
+      } catch {
+        // Ignore pause errors
+      }
+    }
+    return;
+  }
+  if (currentlyPlaying) return;
+  try {
+    if (!silentKeepAliveUrl) {
+      silentKeepAliveUrl = createSilentWavBlobUrl();
+    }
+    if (!silentKeepAliveEl) {
+      const el = new Audio(silentKeepAliveUrl);
+      el.loop = true;
+      el.volume = 0.01;
+      el.setAttribute('playsinline', 'true');
+      silentKeepAliveEl = el;
+    }
+    if (silentKeepAliveEl.paused) {
+      void silentKeepAliveEl.play().catch(() => {
+        // Autoplay may still await direct user interaction
+      });
+    }
+  } catch {
+    // Ignore unsupported audio errors
+  }
+}
+
+export function setAlarmMediaSession(
+  title: string,
+  subtitle: string,
+  onStop?: () => void
+): void {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title,
+      artist: subtitle || 'Pastillerito',
+      album: 'Recordatorio de medicación',
+      artwork: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+    });
+    navigator.mediaSession.playbackState = 'playing';
+    if (onStop) {
+      const stopHandler = () => onStop();
+      navigator.mediaSession.setActionHandler('pause', stopHandler);
+      navigator.mediaSession.setActionHandler('stop', stopHandler);
+    }
+  } catch {
+    // Ignore MediaSession errors
+  }
+}
+
+export function clearAlarmMediaSession(): void {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.playbackState = 'none';
+    navigator.mediaSession.setActionHandler('pause', null);
+    navigator.mediaSession.setActionHandler('stop', null);
+  } catch {
+    // Ignore MediaSession cleanup errors
+  }
+}
+
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   const AudioCtx =
@@ -99,14 +203,16 @@ export async function unlockAlarmAudio(): Promise<void> {
   }
 }
 
-function scheduleToneNote(
-  ctx: AudioContext,
+function scheduleToneNoteOnContext(
+  ctx: BaseAudioContext,
+  dest: AudioNode,
   freq: number,
   startOffsetSec: number,
   durationSec: number,
   volume: number,
   type: OscillatorType = 'triangle',
-  peakScale = 0.55
+  peakScale = 0.55,
+  trackNodes = false
 ) {
   const start = ctx.currentTime + startOffsetSec;
   const osc = ctx.createOscillator();
@@ -122,22 +228,43 @@ function scheduleToneNote(
   gain.gain.exponentialRampToValueAtTime(0.0001, start + durationSec);
 
   osc.connect(gain);
-  gain.connect(getMasterOutput(ctx));
+  gain.connect(dest);
 
   osc.start(start);
   osc.stop(start + durationSec + 0.03);
-  activeNodes.push(osc, gain);
+  if (trackNodes) {
+    activeNodes.push(osc, gain);
+  }
 }
 
-function playBuiltInPhrase(
+function renderBuiltInPhraseNotes(
+  ctx: BaseAudioContext,
+  dest: AudioNode,
   toneId: Exclude<AlarmToneId, 'custom'>,
-  volume: number
+  volume: number,
+  trackNodes: boolean
 ): number {
-  const ctx = getAudioContext();
-  if (!ctx) return 2200;
-  if (ctx.state === 'suspended') {
-    void ctx.resume().catch(() => undefined);
-  }
+  const scheduleToneNote = (
+    _ctx: BaseAudioContext,
+    freq: number,
+    startOffsetSec: number,
+    durationSec: number,
+    vol: number,
+    type: OscillatorType = 'triangle',
+    peakScale = 0.55
+  ) => {
+    scheduleToneNoteOnContext(
+      ctx,
+      dest,
+      freq,
+      startOffsetSec,
+      durationSec,
+      vol,
+      type,
+      peakScale,
+      trackNodes
+    );
+  };
 
   switch (toneId) {
     case 'melodia_suave': {
@@ -238,6 +365,52 @@ function playBuiltInPhrase(
   }
 }
 
+function playBuiltInPhrase(
+  toneId: Exclude<AlarmToneId, 'custom'>,
+  volume: number
+): number {
+  const ctx = getAudioContext();
+  if (!ctx) return 2200;
+  if (ctx.state === 'suspended') {
+    void ctx.resume().catch(() => undefined);
+  }
+  return renderBuiltInPhraseNotes(ctx, getMasterOutput(ctx), toneId, volume, true);
+}
+
+async function getPresetLoopBuffer(
+  toneId: Exclude<AlarmToneId, 'custom'>
+): Promise<AudioBuffer | null> {
+  const cached = presetBufferCache.get(toneId);
+  if (cached) return cached;
+  const OfflineCtx =
+    window.OfflineAudioContext ||
+    (window as unknown as {webkitOfflineAudioContext?: typeof OfflineAudioContext})
+      .webkitOfflineAudioContext;
+  if (!OfflineCtx) return null;
+
+  const durationByTone: Record<Exclude<AlarmToneId, 'custom'>, number> = {
+    melodia_suave: 2.4,
+    campana_clasica: 2.3,
+    acorde_alegre: 2.25,
+    vals_matinal: 2.6,
+    carillon_cristal: 2.2,
+    fanfarria_energia: 2.35,
+    alerta_clinica: 2.1,
+    sirena_fuerte: 1.9,
+  };
+  const durationSec = durationByTone[toneId] ?? 2.3;
+  const sampleRate = 44100;
+  try {
+    const offline = new OfflineCtx(1, Math.ceil(sampleRate * durationSec), sampleRate);
+    renderBuiltInPhraseNotes(offline, offline.destination, toneId, 1.0, false);
+    const rendered = await offline.startRendering();
+    presetBufferCache.set(toneId, rendered);
+    return rendered;
+  } catch {
+    return null;
+  }
+}
+
 export function stopAlarmPlayback(): void {
   playbackGeneration += 1;
   currentlyPlaying = false;
@@ -278,6 +451,11 @@ export function stopAlarmPlayback(): void {
     URL.revokeObjectURL(activeAudioUrl);
     activeAudioUrl = null;
   }
+
+  clearAlarmMediaSession();
+  if (silentKeepAliveDesired) {
+    setBackgroundAudioKeepAlive(true);
+  }
 }
 
 export function isAlarmAudioPlaying(): boolean {
@@ -299,6 +477,13 @@ export async function startAlarmPlayback(
   }
 
   currentlyPlaying = true;
+  if (silentKeepAliveEl && !silentKeepAliveEl.paused) {
+    try {
+      silentKeepAliveEl.pause();
+    } catch {
+      // Ignore pause errors
+    }
+  }
   const clampedVolume = Math.max(0.1, Math.min(2.0, volume));
 
   if (toneId === 'custom') {
@@ -434,8 +619,40 @@ export async function startAlarmPlayback(
     toneId === 'custom' ? 'sirena_fuerte' : toneId;
   const fallbackUsed = toneId === 'custom';
 
-  const phraseMs = playBuiltInPhrase(presetId, clampedVolume);
   const ctx = getAudioContext();
+  if (loop && ctx) {
+    // Pre-render melody into a looping AudioBufferSourceNode so it runs on the native
+    // audio thread and keeps sounding continuously even in background tabs/locked screens.
+    const loopBuffer = await getPresetLoopBuffer(presetId);
+    if (gen !== playbackGeneration) {
+      return {fallbackUsed: false, blocked: false, playing: false};
+    }
+    if (loopBuffer) {
+      try {
+        if (ctx.state === 'suspended') {
+          await ctx.resume();
+        }
+        const source = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        source.buffer = loopBuffer;
+        source.loop = true;
+        gain.gain.setValueAtTime(clampedVolume, ctx.currentTime);
+        source.connect(gain);
+        gain.connect(getMasterOutput(ctx));
+        source.start(0);
+        activeNodes.push(source, gain);
+        const blocked = ctx.state === 'suspended';
+        if (blocked) {
+          currentlyPlaying = false;
+        }
+        return {fallbackUsed, blocked, playing: !blocked};
+      } catch {
+        // Fallback to interval-based playback below
+      }
+    }
+  }
+
+  const phraseMs = playBuiltInPhrase(presetId, clampedVolume);
   const blocked = Boolean(ctx && ctx.state === 'suspended');
   if (blocked) {
     currentlyPlaying = false;

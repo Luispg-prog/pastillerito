@@ -6,7 +6,6 @@ import {
   MedicationBatch,
   MedicationBatchEvent,
   PatientPathology,
-  PendingMissedDoseAlert,
   Profile,
   SnoozedAlarmItem,
 } from '../types';
@@ -16,16 +15,13 @@ const THEME_KEY = 'pastillerito_theme_v1';
 const ALARM_SETTINGS_KEY = 'pastillerito_alarm_settings_v1';
 const ALARM_FIRED_KEY = 'pastillerito_alarm_fired_v1';
 const ALARM_SNOOZED_KEY = 'pastillerito_alarm_snoozed_v1';
-const CAREGIVER_PENDING_KEY = 'pastillerito_caregiver_pending_v1';
 
 export const DEFAULT_ALARM_SETTINGS: AlarmSettings = {
   enabled: true,
   toneId: 'melodia_suave',
   volume: 1.25,
   snoozeMinutes: 10,
-  useNotifications: false,
-  caregiverAlertEnabled: true,
-  caregiverDelayMinutes: 10,
+  useNotifications: true,
 };
 
 export function getProfileEmergencyContacts(
@@ -473,20 +469,6 @@ export function loadAlarmSettings(): AlarmSettings {
         typeof parsed.useNotifications === 'boolean'
           ? parsed.useNotifications
           : DEFAULT_ALARM_SETTINGS.useNotifications,
-      caregiverAlertEnabled:
-        typeof parsed.caregiverAlertEnabled === 'boolean'
-          ? parsed.caregiverAlertEnabled
-          : DEFAULT_ALARM_SETTINGS.caregiverAlertEnabled,
-      caregiverDelayMinutes:
-        typeof parsed.caregiverDelayMinutes === 'number' &&
-        parsed.caregiverDelayMinutes >= 1 &&
-        parsed.caregiverDelayMinutes <= 60
-          ? Math.round(parsed.caregiverDelayMinutes)
-          : DEFAULT_ALARM_SETTINGS.caregiverDelayMinutes,
-      caregiverName:
-        typeof parsed.caregiverName === 'string' ? parsed.caregiverName : undefined,
-      caregiverPhone:
-        typeof parsed.caregiverPhone === 'string' ? parsed.caregiverPhone : undefined,
     };
   } catch {
     return DEFAULT_ALARM_SETTINGS;
@@ -577,96 +559,4 @@ export function saveSnoozedAlarms(items: SnoozedAlarmItem[]): void {
   } catch {
     // Ignore storage access errors
   }
-}
-
-export function loadPendingMissedAlerts(): PendingMissedDoseAlert[] {
-  try {
-    const raw = localStorage.getItem(CAREGIVER_PENDING_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is PendingMissedDoseAlert => {
-      if (!item || typeof item !== 'object') return false;
-      const obj = item as Record<string, unknown>;
-      return (
-        typeof obj.id === 'string' &&
-        typeof obj.profileId === 'string' &&
-        typeof obj.scheduledTime === 'string' &&
-        typeof obj.firstTriggeredAt === 'number' &&
-        typeof obj.escalateAt === 'number' &&
-        Array.isArray(obj.medIds) &&
-        obj.medIds.every((id) => typeof id === 'string') &&
-        typeof obj.triggered === 'boolean'
-      );
-    });
-  } catch {
-    return [];
-  }
-}
-
-export function savePendingMissedAlerts(items: PendingMissedDoseAlert[]): void {
-  try {
-    if (items.length === 0) {
-      localStorage.removeItem(CAREGIVER_PENDING_KEY);
-    } else {
-      localStorage.setItem(CAREGIVER_PENDING_KEY, JSON.stringify(items));
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-}
-
-export function resolveCaregiverContact(
-  profile: Profile,
-  settings: AlarmSettings
-): {name: string; phone: string; source: 'profile_caregiver' | 'alarm' | 'profile' | 'none'} {
-  const profileCaregiverPhone = profile.caregiverPhone?.trim() || '';
-  const profileCaregiverName = profile.caregiverName?.trim() || '';
-  if (profileCaregiverPhone) {
-    return {
-      name: profileCaregiverName || 'Cuidador',
-      phone: profileCaregiverPhone,
-      source: 'profile_caregiver',
-    };
-  }
-  const customPhone = settings.caregiverPhone?.trim() || '';
-  const customName = settings.caregiverName?.trim() || '';
-  if (customPhone) {
-    return {
-      name: customName || 'Cuidador',
-      phone: customPhone,
-      source: 'alarm',
-    };
-  }
-  const profileContacts = getProfileEmergencyContacts(profile);
-  const withPhone = profileContacts.find((c) => c.phone.trim());
-  if (withPhone) {
-    return {
-      name: customName || profileCaregiverName || withPhone.name.trim() || 'Cuidador',
-      phone: withPhone.phone.trim(),
-      source: 'profile',
-    };
-  }
-  return {name: profileCaregiverName || customName, phone: '', source: 'none'};
-}
-
-export function sanitizePhoneForSms(phone: string): string {
-  return phone.trim().replace(/[^\d+]/g, '');
-}
-
-export function sanitizePhoneForWhatsApp(phone: string): string {
-  return phone.trim().replace(/[^\d]/g, '');
-}
-
-export function buildMissedDoseMessage(
-  profileName: string,
-  scheduledTime: string,
-  meds: Medication[],
-  delayMinutes: number
-): string {
-  const medList = meds
-    .map((m) => `${formatMedicationTitle(m)} (${m.dosePerIntake} ${m.unit})`)
-    .join(', ');
-  const label = meds.length === 1 ? 'Medicación no tomada' : 'Medicaciones no tomadas';
-  return `Aviso de Pastillerito: ${profileName} no confirmó la toma de las ${scheduledTime} hs tras ${delayMinutes} min. ${label}: ${medList}.`;
 }

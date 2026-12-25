@@ -16,6 +16,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {ClinicalAttachment, ClinicalEntry, ClinicalEntryType, Profile} from '../types';
+import {getClinicalVitalItems} from '../utils/clinicalVitals';
 import {formatFileSize, getAttachmentRecord} from '../utils/fileDb';
 import {exportClinicalHistoryPdf} from '../utils/pdfExport';
 import {PreviewableAttachment} from './FileViewerModal';
@@ -86,6 +87,11 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
             att.filePath.toLowerCase().includes(q) ||
             att.studyReference.toLowerCase().includes(q)
         );
+        const vitalsMatch = getClinicalVitalItems(entry.vitals).some(
+          (item) =>
+            item.label.toLowerCase().includes(q) ||
+            item.value.toLowerCase().includes(q)
+        );
         return (
           entry.title.toLowerCase().includes(q) ||
           entry.doctor.toLowerCase().includes(q) ||
@@ -93,6 +99,7 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
           entry.institution.toLowerCase().includes(q) ||
           entry.studyReference.toLowerCase().includes(q) ||
           entry.summary.toLowerCase().includes(q) ||
+          vitalsMatch ||
           attMatch
         );
       });
@@ -157,33 +164,33 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header & Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+      <div className="flex flex-col gap-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl">
             Historia Clínica
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-[13px] leading-snug text-slate-500 dark:text-slate-400 sm:text-sm">
             {entries.length} registros · {totalAttachments} archivos adjuntos ({formatFileSize(totalBytes)}) para {profile.name}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="mx-auto grid w-full grid-cols-2 items-stretch gap-2.5 sm:mx-0 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
           <button
             type="button"
             onClick={() => exportClinicalHistoryPdf(profile, filtered)}
             disabled={filtered.length === 0}
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 text-sm font-semibold text-blue-700 hover:bg-blue-100/80 disabled:opacity-50 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 whitespace-nowrap"
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 text-center text-[13px] font-semibold leading-tight text-blue-700 hover:bg-blue-100/80 disabled:opacity-50 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50 sm:h-11 sm:min-h-0 sm:w-auto sm:gap-2 sm:px-4 sm:py-0 sm:text-sm sm:whitespace-nowrap"
           >
-            <FileDown className="h-4 w-4" />
-            Exportar PDF
+            <FileDown className="h-4 w-4 shrink-0" />
+            <span>Exportar PDF</span>
           </button>
           <button
             type="button"
             onClick={onCreateEntry}
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-center text-[13px] font-semibold leading-tight text-white hover:bg-blue-700 sm:h-11 sm:min-h-0 sm:w-auto sm:gap-2 sm:px-4 sm:py-0 sm:text-sm sm:whitespace-nowrap"
           >
-            <Plus className="h-4 w-4" />
-            Nueva entrada clínica
+            <Plus className="h-4 w-4 shrink-0" />
+            <span>Nueva entrada clínica</span>
           </button>
         </div>
       </div>
@@ -476,6 +483,41 @@ export const ClinicalHistoryView: React.FC<ClinicalHistoryViewProps> = ({
                       Referencia de estudio: <span className="font-mono">{entry.studyReference}</span>
                     </p>
                   )}
+
+                  {(() => {
+                    const vitalItems = getClinicalVitalItems(entry.vitals);
+                    if (vitalItems.length === 0) return null;
+                    const numericItems = vitalItems.filter((item) => item.key !== 'vaccines');
+                    const vaccineItem = vitalItems.find((item) => item.key === 'vaccines');
+                    return (
+                      <div className="mt-2.5 space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/50">
+                        {numericItems.length > 0 && (
+                          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5">
+                            {numericItems.map((item) => (
+                              <div key={item.key} className="flex items-baseline gap-1.5 text-xs">
+                                <span className="text-slate-500 dark:text-slate-400">
+                                  {item.label}:
+                                </span>
+                                <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                                  {item.value}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {vaccineItem && (
+                          <p className="text-xs leading-snug text-slate-700 dark:text-slate-300">
+                            <span className="text-slate-500 dark:text-slate-400">
+                              {vaccineItem.label}:{' '}
+                            </span>
+                            <span className="font-medium text-slate-900 dark:text-slate-100">
+                              {vaccineItem.value}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {entry.summary && (
                     <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">

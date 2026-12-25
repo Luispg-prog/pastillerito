@@ -1,5 +1,6 @@
 import React, {useRef, useState} from 'react';
 import {
+  Activity,
   Eye,
   FileText,
   FolderSearch,
@@ -9,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import {ClinicalAttachment, ClinicalEntry, ClinicalEntryType} from '../types';
+import {normalizeClinicalVitals} from '../utils/clinicalVitals';
 import {buildInternalArchivePath, formatFileSize} from '../utils/fileDb';
 import {createId, getTodayIsoDate} from '../utils/storage';
 import {PreviewableAttachment} from './FileViewerModal';
@@ -38,6 +40,26 @@ const ENTRY_TYPES: {value: ClinicalEntryType; label: string}[] = [
   {value: 'otro', label: 'Otro registro'},
 ];
 
+const NUMERIC_INPUT_BASE_CLASS =
+  'h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono text-base tabular-nums text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-blue-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 sm:text-sm';
+
+function toNumericInputValue(raw: string | undefined, allowDecimal: boolean): string {
+  if (!raw) return '';
+  const normalized = raw.replace(',', '.');
+  const match = normalized.match(allowDecimal ? /\d+(?:\.\d+)?/ : /\d+/);
+  return match ? match[0] : '';
+}
+
+function parseBloodPressure(raw?: string): {systolic: string; diastolic: string} {
+  if (!raw) return {systolic: '', diastolic: ''};
+  const pairMatch = raw.match(/(\d+)\s*\/\s*(\d+)/);
+  if (pairMatch) {
+    return {systolic: pairMatch[1], diastolic: pairMatch[2]};
+  }
+  const singleMatch = raw.match(/\d+/);
+  return {systolic: singleMatch ? singleMatch[0] : '', diastolic: ''};
+}
+
 export const ClinicalEntryModal: React.FC<ClinicalEntryModalProps> = ({
   initialEntry,
   onSave,
@@ -52,6 +74,23 @@ export const ClinicalEntryModal: React.FC<ClinicalEntryModalProps> = ({
   const [institution, setInstitution] = useState(initialEntry?.institution || '');
   const [studyReference, setStudyReference] = useState(initialEntry?.studyReference || '');
   const [summary, setSummary] = useState(initialEntry?.summary || '');
+
+  const initialBp = parseBloodPressure(initialEntry?.vitals?.bloodPressure);
+  const [weight, setWeight] = useState(toNumericInputValue(initialEntry?.vitals?.weight, true));
+  const [height, setHeight] = useState(toNumericInputValue(initialEntry?.vitals?.height, true));
+  const [bpSystolic, setBpSystolic] = useState(initialBp.systolic);
+  const [bpDiastolic, setBpDiastolic] = useState(initialBp.diastolic);
+  const [oxygenSaturation, setOxygenSaturation] = useState(
+    toNumericInputValue(initialEntry?.vitals?.oxygenSaturation, false)
+  );
+  const [heartRate, setHeartRate] = useState(
+    toNumericInputValue(initialEntry?.vitals?.heartRate, false)
+  );
+  const [temperature, setTemperature] = useState(
+    toNumericInputValue(initialEntry?.vitals?.temperature, true)
+  );
+  const [glucose, setGlucose] = useState(toNumericInputValue(initialEntry?.vitals?.glucose, false));
+  const [vaccines, setVaccines] = useState(initialEntry?.vitals?.vaccines || '');
 
   const [attachments, setAttachments] = useState<DraftAttachment[]>(
     initialEntry?.attachments.map((att) => ({...att})) ?? []
@@ -150,6 +189,21 @@ export const ClinicalEntryModal: React.FC<ClinicalEntryModalProps> = ({
           studyReference: rest.studyReference || studyReference.trim(),
         })
       );
+      const cleanSys = bpSystolic.trim();
+      const cleanDia = bpDiastolic.trim();
+      const bloodPressure =
+        cleanSys && cleanDia ? `${cleanSys}/${cleanDia}` : cleanSys || cleanDia;
+
+      const vitals = normalizeClinicalVitals({
+        weight,
+        height,
+        bloodPressure,
+        oxygenSaturation,
+        heartRate,
+        temperature,
+        glucose,
+        vaccines,
+      });
       await onSave(
         {
           date,
@@ -160,6 +214,7 @@ export const ClinicalEntryModal: React.FC<ClinicalEntryModalProps> = ({
           institution: institution.trim(),
           studyReference: studyReference.trim(),
           summary: summary.trim(),
+          vitals,
           attachments: normalizedAttachments,
         },
         attachments,
@@ -201,7 +256,7 @@ export const ClinicalEntryModal: React.FC<ClinicalEntryModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+        <form onSubmit={handleSubmit} className="flex-1 space-y-5 overflow-x-hidden overflow-y-auto px-4 py-4 sm:px-5 sm:py-5">
           {errorMsg && (
             <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
               {errorMsg}
@@ -291,6 +346,174 @@ export const ClinicalEntryModal: React.FC<ClinicalEntryModalProps> = ({
                 placeholder="Ej: Diagnóstico Norte"
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
+            </div>
+          </div>
+
+          {/* Dedicated Section: Signos vitales y vacunas */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Activity className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Signos vitales y vacunas
+                </h3>
+              </div>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Opcional
+              </span>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="min-w-0">
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Peso (kg)
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  value={weight}
+                  onChange={(e) => setWeight(e.target.value)}
+                  placeholder="Ej: 72.5"
+                  className={NUMERIC_INPUT_BASE_CLASS}
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Altura (cm)
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  value={height}
+                  onChange={(e) => setHeight(e.target.value)}
+                  placeholder="Ej: 174"
+                  className={NUMERIC_INPUT_BASE_CLASS}
+                />
+              </div>
+
+              <div className="col-span-2 min-w-0 sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  TA (mmHg)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    min="0"
+                    step="1"
+                    aria-label="TA sistólica (mmHg)"
+                    value={bpSystolic}
+                    onChange={(e) => setBpSystolic(e.target.value)}
+                    placeholder="Sist. 120"
+                    className={`${NUMERIC_INPUT_BASE_CLASS} text-center`}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 font-mono text-base font-semibold text-slate-400 dark:text-slate-500"
+                  >
+                    /
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    min="0"
+                    step="1"
+                    aria-label="TA diastólica (mmHg)"
+                    value={bpDiastolic}
+                    onChange={(e) => setBpDiastolic(e.target.value)}
+                    placeholder="Diast. 80"
+                    className={`${NUMERIC_INPUT_BASE_CLASS} text-center`}
+                  />
+                </div>
+              </div>
+
+              <div className="min-w-0">
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Sat (%)
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={oxygenSaturation}
+                  onChange={(e) => setOxygenSaturation(e.target.value)}
+                  placeholder="Ej: 98"
+                  className={NUMERIC_INPUT_BASE_CLASS}
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  FC (lpm)
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  min="0"
+                  step="1"
+                  value={heartRate}
+                  onChange={(e) => setHeartRate(e.target.value)}
+                  placeholder="Ej: 72"
+                  className={NUMERIC_INPUT_BASE_CLASS}
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Temperatura (°C)
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  value={temperature}
+                  onChange={(e) => setTemperature(e.target.value)}
+                  placeholder="Ej: 36.6"
+                  className={NUMERIC_INPUT_BASE_CLASS}
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Glucosa (mg/dL)
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  min="0"
+                  step="1"
+                  value={glucose}
+                  onChange={(e) => setGlucose(e.target.value)}
+                  placeholder="Ej: 95"
+                  className={NUMERIC_INPUT_BASE_CLASS}
+                />
+              </div>
+
+              <div className="col-span-2 min-w-0 sm:col-span-4">
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Vacunas
+                </label>
+                <input
+                  type="text"
+                  value={vaccines}
+                  onChange={(e) => setVaccines(e.target.value)}
+                  placeholder="Ej: Antigripal 2026, Tétanos refuerzo"
+                  className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 sm:text-sm"
+                />
+              </div>
             </div>
           </div>
 
@@ -456,7 +679,7 @@ export const ClinicalEntryModal: React.FC<ClinicalEntryModalProps> = ({
           </div>
 
           {/* Footer actions */}
-          <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4 pb-[max(0.25rem,env(safe-area-inset-bottom))] dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}

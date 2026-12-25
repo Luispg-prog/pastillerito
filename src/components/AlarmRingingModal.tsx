@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {AlarmSettings, CalendarEvent, Medication, Profile} from '../types';
-import {formatMedicationTitle, resolveCaregiverContact} from '../utils/storage';
+import {formatMedicationTitle} from '../utils/storage';
 import {CALENDAR_CATEGORY_LABELS} from './CalendarView';
 
 export interface RingingCalendarEventItem {
@@ -160,17 +160,6 @@ export const AlarmRingingModal: React.FC<AlarmRingingModalProps> = ({
                 : `${activeToneLabel} · Toca "Sonar" para escuchar`}
             </span>
           </div>
-          {hasMeds && alarmSettings.caregiverAlertEnabled && (() => {
-            const caregiver = resolveCaregiverContact(profile, alarmSettings);
-            return (
-              <p className="mt-1.5 text-xs sm:text-[11px] leading-snug font-medium text-amber-800 dark:text-amber-300">
-                Si pasan {alarmSettings.caregiverDelayMinutes || 10} min sin confirmar la toma, se
-                preparará un mensaje para{' '}
-                <strong>{caregiver.name || 'el cuidador'}</strong>
-                {caregiver.phone ? ` (${caregiver.phone})` : ''}.
-              </p>
-            );
-          })()}
         </div>
 
         {/* Due Medications & Calendar Events List */}

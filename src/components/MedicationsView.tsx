@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -56,7 +56,7 @@ interface MedicationsViewProps {
   intakeLogs: IntakeLog[];
   alarmSettings: AlarmSettings;
   onOpenAlarmSettings: () => void;
-  onLogIntake: (medicationId: string) => void;
+  onLogIntake: (medicationId: string, scheduledTime?: string) => void;
   onRestock: (medicationId: string, amount: number, batch?: RestockBatchInput) => void;
   onAddBatch: (
     medicationId: string,
@@ -85,6 +85,28 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
   const [filterMode, setFilterMode] = useState<'all' | 'daily' | 'low' | 'paused'>('all');
   const [dailyGroupBy, setDailyGroupBy] = useState<'time' | 'name'>('time');
   const [mobileFilterMenuOpen, setMobileFilterMenuOpen] = useState(false);
+
+  const getLocalDateKey = (date: Date = new Date()): string => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const [todayKey, setTodayKey] = useState<string>(() => getLocalDateKey());
+
+  useEffect(() => {
+    const syncToday = () => {
+      const next = getLocalDateKey();
+      setTodayKey((prev) => (prev === next ? prev : next));
+    };
+    const intervalId = window.setInterval(syncToday, 30_000);
+    document.addEventListener('visibilitychange', syncToday);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', syncToday);
+    };
+  }, []);
   const [showMedModal, setShowMedModal] = useState(false);
   const [editingMed, setEditingMed] = useState<Medication | null>(null);
   const [restockTarget, setRestockTarget] = useState<Medication | null>(null);
@@ -435,6 +457,41 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     [intakeLogs]
   );
 
+  const {takenTodayByMed, takenTodayBySlot} = useMemo(() => {
+    const byMed = new Set<string>();
+    const bySlot = new Set<string>();
+    const medScheduleCount = new Map<string, number>();
+
+    for (const med of activeMeds) {
+      const count = new Set(med.scheduleTimes.map((t) => t.trim()).filter(Boolean)).size;
+      medScheduleCount.set(med.id, count);
+    }
+
+    for (const log of intakeLogs) {
+      const parsed = new Date(log.takenAt);
+      if (Number.isNaN(parsed.getTime())) continue;
+      if (getLocalDateKey(parsed) !== todayKey) continue;
+
+      byMed.add(log.medicationId);
+      const timeTag = log.scheduledTime?.trim();
+      if (timeTag) {
+        bySlot.add(`${log.medicationId}|${timeTag}`);
+      } else if ((medScheduleCount.get(log.medicationId) ?? 0) <= 1) {
+        bySlot.add(`${log.medicationId}|*`);
+      }
+    }
+
+    return {takenTodayByMed: byMed, takenTodayBySlot: bySlot};
+  }, [activeMeds, intakeLogs, todayKey]);
+
+  const isSlotTakenToday = (medId: string, time: string): boolean => {
+    if (!time) return takenTodayByMed.has(medId);
+    return (
+      takenTodayBySlot.has(`${medId}|${time}`) ||
+      takenTodayBySlot.has(`${medId}|*`)
+    );
+  };
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Main Section Tabs: Toma / Stock */}
@@ -568,29 +625,51 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                     </span>
                   </div>
                   <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {group.items.map(({key, med}) => (
-                      <li
-                        key={key}
-                        className="flex items-center justify-between gap-3 px-3.5 py-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-[15px] font-semibold leading-snug text-slate-800 dark:text-slate-200 sm:text-sm">
-                            {formatMedicationTitle(med)}
-                          </p>
-                          <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
-                            {med.dosePerIntake} {med.unit} · Stock: {med.stock}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onLogIntake(med.id)}
-                          disabled={med.stock < med.dosePerIntake}
-                          className="inline-flex h-10 shrink-0 items-center rounded-lg bg-blue-600 px-3.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 whitespace-nowrap sm:h-9"
+                    {group.items.map(({key, med}) => {
+                      const alreadyTaken = isSlotTakenToday(med.id, group.time);
+                      const outOfStock = med.stock < med.dosePerIntake;
+                      return (
+                        <li
+                          key={key}
+                          className="flex items-center justify-between gap-3 px-3.5 py-3"
                         >
-                          Tomar
-                        </button>
-                      </li>
-                    ))}
+                          <div className="min-w-0">
+                            <p
+                              className={`text-[15px] font-semibold leading-snug sm:text-sm ${
+                                alreadyTaken
+                                  ? 'text-slate-400 dark:text-slate-500'
+                                  : 'text-slate-800 dark:text-slate-200'
+                              }`}
+                            >
+                              {formatMedicationTitle(med)}
+                            </p>
+                            <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                              {med.dosePerIntake} {med.unit} · Stock: {med.stock}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onLogIntake(med.id, group.time || undefined)}
+                            disabled={alreadyTaken || outOfStock}
+                            aria-disabled={alreadyTaken || outOfStock}
+                            title={
+                              alreadyTaken
+                                ? 'Ya tomado hoy. Se reactivará mañana.'
+                                : outOfStock
+                                  ? 'Sin stock suficiente'
+                                  : `Registrar toma de ${med.name}`
+                            }
+                            className={`inline-flex h-10 shrink-0 items-center justify-center rounded-lg px-3.5 text-xs font-semibold whitespace-nowrap transition-colors sm:h-9 ${
+                              alreadyTaken
+                                ? 'cursor-not-allowed border border-slate-200 bg-slate-200/80 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                                : 'bg-blue-600 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40'
+                            }`}
+                          >
+                            {alreadyTaken ? 'Tomado' : 'Tomar'}
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               ))}
@@ -614,36 +693,66 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                     </span>
                   </div>
                   <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {group.entries.map(({med, times}) => (
-                      <li
-                        key={med.id}
-                        className="flex items-center justify-between gap-3 px-3.5 py-3"
-                      >
-                        <div className="min-w-0">
-                          {group.entries.length > 1 && (
-                            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                              {formatMedicationTitle(med)}
-                            </p>
-                          )}
-                          <p className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-sm font-bold tabular-nums text-blue-600 dark:text-blue-400 sm:text-xs">
-                            <Clock className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
-                            {times.length > 0 ? times.join(' · ') : 'Horario libre'}
-                          </p>
-                          <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
-                            {med.dosage ? `${med.dosage} · ` : ''}
-                            {med.dosePerIntake} {med.unit} · Stock: {med.stock}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onLogIntake(med.id)}
-                          disabled={med.stock < med.dosePerIntake}
-                          className="inline-flex h-10 shrink-0 items-center rounded-lg bg-blue-600 px-3.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 whitespace-nowrap sm:h-9"
+                    {group.entries.map(({med, times}) => {
+                      const alreadyTaken = takenTodayByMed.has(med.id);
+                      const outOfStock = med.stock < med.dosePerIntake;
+                      const nextUntakenTime =
+                        times.find((t) => !isSlotTakenToday(med.id, t)) ?? times[0];
+                      return (
+                        <li
+                          key={med.id}
+                          className="flex items-center justify-between gap-3 px-3.5 py-3"
                         >
-                          Tomar
-                        </button>
-                      </li>
-                    ))}
+                          <div className="min-w-0">
+                            {group.entries.length > 1 && (
+                              <p
+                                className={`text-xs font-semibold ${
+                                  alreadyTaken
+                                    ? 'text-slate-400 dark:text-slate-500'
+                                    : 'text-slate-700 dark:text-slate-300'
+                                }`}
+                              >
+                                {formatMedicationTitle(med)}
+                              </p>
+                            )}
+                            <p
+                              className={`inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-sm font-bold tabular-nums sm:text-xs ${
+                                alreadyTaken
+                                  ? 'text-slate-400 dark:text-slate-500'
+                                  : 'text-blue-600 dark:text-blue-400'
+                              }`}
+                            >
+                              <Clock className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
+                              {times.length > 0 ? times.join(' · ') : 'Horario libre'}
+                            </p>
+                            <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                              {med.dosage ? `${med.dosage} · ` : ''}
+                              {med.dosePerIntake} {med.unit} · Stock: {med.stock}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onLogIntake(med.id, nextUntakenTime)}
+                            disabled={alreadyTaken || outOfStock}
+                            aria-disabled={alreadyTaken || outOfStock}
+                            title={
+                              alreadyTaken
+                                ? 'Ya tomado hoy. Se reactivará mañana.'
+                                : outOfStock
+                                  ? 'Sin stock suficiente'
+                                  : `Registrar toma de ${med.name}`
+                            }
+                            className={`inline-flex h-10 shrink-0 items-center justify-center rounded-lg px-3.5 text-xs font-semibold whitespace-nowrap transition-colors sm:h-9 ${
+                              alreadyTaken
+                                ? 'cursor-not-allowed border border-slate-200 bg-slate-200/80 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                                : 'bg-blue-600 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40'
+                            }`}
+                          >
+                            {alreadyTaken ? 'Tomado' : 'Tomar'}
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               ))}
@@ -1055,7 +1164,10 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
       {showMedModal && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/70 sm:p-4 backdrop-blur-sm">
           <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+            <div className="flex shrink-0 justify-center pt-2.5 sm:hidden" aria-hidden="true">
+              <div className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-700" />
+            </div>
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3.5 dark:border-slate-800 sm:px-5 sm:py-4">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 {editingMed ? 'Editar medicamento' : 'Nuevo medicamento'}
               </h3>
@@ -1066,13 +1178,17 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                   setPreviewingMedTone(false);
                   setShowMedModal(false);
                 }}
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Cerrar"
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 sm:h-9 sm:w-9"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5 sm:h-4 sm:w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveForm} className="flex-1 space-y-3.5 overflow-y-auto p-5">
+            <form
+              onSubmit={handleSaveForm}
+              className="flex-1 space-y-3.5 overflow-x-hidden overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5"
+            >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -1205,8 +1321,8 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                 />
               </div>
 
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="mb-1.5 flex flex-col items-start gap-1 sm:mb-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                   <label
                     htmlFor="med-alarm-music-select"
                     className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
@@ -1221,12 +1337,12 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                       setShowMedModal(false);
                       onOpenAlarmSettings();
                     }}
-                    className="text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                    className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400 sm:text-[11px]"
                   >
                     Subir / gestionar canciones
                   </button>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
                   <select
                     id="med-alarm-music-select"
                     value={medAlarmChoice}
@@ -1235,7 +1351,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                       setPreviewingMedTone(false);
                       setMedAlarmChoice(e.target.value);
                     }}
-                    className="h-10 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="h-11 w-full min-w-0 max-w-full truncate rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 sm:h-10 sm:flex-1 sm:text-xs"
                   >
                     <option value="default">
                       Usar música general ({getToneLabel(alarmSettings.toneId, alarmSettings.customAudioName)})
@@ -1261,16 +1377,16 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                     type="button"
                     onClick={() => void handleToggleMedTonePreview()}
                     aria-label={previewingMedTone ? 'Detener prueba' : 'Escuchar música'}
-                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300"
+                    className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 text-sm font-semibold text-blue-700 hover:bg-blue-100/80 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300 sm:h-10 sm:w-auto sm:px-3 sm:text-xs"
                   >
                     {previewingMedTone ? (
                       <>
-                        <Square className="h-3.5 w-3.5" />
+                        <Square className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         Detener
                       </>
                     ) : (
                       <>
-                        <Play className="h-3.5 w-3.5" />
+                        <Play className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         Probar
                       </>
                     )}

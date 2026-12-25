@@ -95,6 +95,7 @@ export interface IntakeLog {
   doseTaken: number;
   unit: string;
   takenAt: string;
+  scheduledTime?: string;
   notes: string;
 }
 
@@ -133,6 +134,17 @@ export interface ClinicalAttachment {
   hasStoredBlob: boolean;
 }
 
+export interface ClinicalVitals {
+  weight?: string;
+  height?: string;
+  bloodPressure?: string;
+  oxygenSaturation?: string;
+  heartRate?: string;
+  temperature?: string;
+  glucose?: string;
+  vaccines?: string;
+}
+
 export interface ClinicalEntry {
   id: string;
   profileId: string;
@@ -144,6 +156,7 @@ export interface ClinicalEntry {
   institution: string;
   studyReference: string;
   summary: string;
+  vitals?: ClinicalVitals;
   attachments: ClinicalAttachment[];
   createdAt: string;
   updatedAt: string;
@@ -212,10 +225,6 @@ export interface AlarmSettings {
   volume: number;
   snoozeMinutes: number;
   useNotifications: boolean;
-  caregiverAlertEnabled: boolean;
-  caregiverDelayMinutes: number;
-  caregiverName?: string;
-  caregiverPhone?: string;
 }
 
 export type SnoozedAlarmItem =
@@ -227,17 +236,3 @@ export type SnoozedAlarmItem =
       scheduledTime: string;
       triggerAt: number;
     };
-
-export interface PendingMissedDoseAlert {
-  id: string;
-  profileId: string;
-  scheduledTime: string;
-  firstTriggeredAt: number;
-  escalateAt: number;
-  medIds: string[];
-  triggered: boolean;
-  sentAt?: string;
-  autoSendStatus?: 'sending' | 'sent' | 'not_configured' | 'failed' | 'no_phone';
-  autoSendChannel?: 'sms' | 'whatsapp';
-  autoSendError?: string;
-}

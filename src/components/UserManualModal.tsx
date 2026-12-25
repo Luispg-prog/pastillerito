@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {
   ArrowRight,
-  BookOpen,
+  Bell,
   Calculator,
   Calendar,
   ClipboardList,
@@ -43,35 +43,36 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
     id: 'inicio-perfiles',
     number: '01',
     title: 'Primeros pasos y Perfiles',
-    subtitle: 'Pacientes, modo oscuro e instalación offline',
+    subtitle: 'Inicio en Stock, pacientes, cuidador y configuración',
     icon: User,
     summary:
-      'Pastillerito permite administrar la salud de una o varias personas desde un mismo dispositivo, guardando toda la información de manera local y sin necesidad de conexión a internet.',
+      'Pastillerito permite administrar la salud de una o varias personas desde un mismo dispositivo, guardando toda la información localmente y abriendo siempre en la sección Stock (pestaña Toma) para acceder de inmediato a las tomas diarias.',
     steps: [
       {
-        title: 'Cambiar, editar o crear perfiles de pacientes',
+        title: 'Cambiar, ver o editar perfiles de pacientes',
         detail:
-          'En la barra superior debajo del menú, toca el botón con el nombre del paciente activo o "Ver perfil" para consultar su ficha completa. Desde "Perfiles de Pacientes" puedes elegir otro perfil, ver sus datos, editarlos o pulsar "Agregar nuevo perfil" para personalizar el ícono de pastilla (o subir una imagen propia), el color identificatorio, nombre completo, vínculo, fecha de nacimiento, grupo sanguíneo, alergias, obra social y número de afiliado, patologías con fecha de diagnóstico, contactos de llamada de emergencia y notas.',
+          'En la barra superior debajo del menú, toca el nombre del paciente activo o "Ver perfil" para consultar su ficha completa. Desde "Perfiles de Pacientes" puedes elegir otro perfil, editarlo o agregar uno nuevo con ícono o foto propia, color identificatorio, fecha de nacimiento, grupo sanguíneo, alergias, obra social y número de afiliado, patologías con fecha de diagnóstico, contactos de emergencia y notas.',
       },
       {
-        title: 'Alternar modo claro y modo oscuro',
+        title: 'Agregar el número del cuidador en el perfil',
         detail:
-          'Usa el botón con el ícono de luna o sol en la barra superior para adaptar la lectura según la iluminación del ambiente. La preferencia queda guardada automáticamente.',
+          'Dentro de "Editar perfil" puedes cargar el nombre y número SMS / WhatsApp del cuidador para tenerlo accesible desde "Ver perfil" al momento de llamar o escribirle.',
       },
       {
-        title: 'Instalar como aplicación (PWA)',
+        title: 'Menú Configuración en modo celular',
         detail:
-          'Cuando tu navegador lo habilite, verás el botón "Instalar app" para usar Pastillerito como programa independiente en tu computadora o teléfono. En iPhone o iPad (Safari), toca "Instalar iOS" y sigue los pasos de Compartir → Agregar a inicio.',
+          'En la barra de tareas inferior del teléfono encontrarás el botón con la ruedita y la etiqueta "Config." que agrupa Alarma y música, Manual de usuario, Respaldo JSON y el cambio entre modo claro y oscuro.',
       },
       {
-        title: 'Trabajo sin conexión a internet',
+        title: 'Instalar como aplicación (PWA) y uso offline',
         detail:
-          'Si pierdes conexión, verás un aviso de "Modo sin conexión — Datos locales activos". Puedes seguir consultando estudios, registrando tomas, editando tratamientos y agendando eventos con normalidad.',
+          'Cuando tu navegador lo permita, toca "Instalar app" (o "Instalar iOS" en Safari → Compartir → Agregar a inicio) para usar Pastillerito como app independiente. Todos los datos y archivos adjuntos quedan guardados en tu dispositivo para funcionar sin internet.',
       },
     ],
     tips: [
-      'Cada perfil mantiene de forma independiente su propio stock de medicamentos, historia clínica, tratamientos y almanaque.',
-      'Si cargas alergias en el perfil, aparecerán visibles como recordatorio en la barra superior.',
+      'Cada perfil mantiene de forma independiente sus medicamentos, tomas, historia clínica, tratamientos y almanaque.',
+      'La vista en modo celular está adaptada con letras más legibles, listas desplegables de filtros y botones amplios.',
+      'Si cargas alergias en el perfil, aparecerán visibles en la barra superior como recordatorio rápido.',
     ],
     actionLabel: 'Abrir perfiles de pacientes',
     action: {type: 'profiles'},
@@ -79,60 +80,93 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
   {
     id: 'medicamentos',
     number: '02',
-    title: 'Stock y Tomas de Medicamentos',
-    subtitle: 'Inventario, consumo diario y alertas de reposición',
+    title: 'Toma y Stock de Medicamentos',
+    subtitle: 'Pestañas Toma y Stock, agrupación diaria y control de lotes',
     icon: Pill,
     summary:
-      'Lleva el control exacto de cuántas unidades quedan de cada medicamento, registra cada toma con un clic y anticipa cuándo necesitas reponer o pedir una nueva receta.',
+      'Al abrir Pastillerito entras directo a la sección Stock, dividida en dos pestañas: Toma (para confirmar las tomas diarias) y Stock (para gestionar todos tus medicamentos, lotes e historial).',
     steps: [
       {
-        title: 'Agregar un medicamento al stock y sus lotes',
+        title: 'Pestaña Toma: Tomas diarias agrupadas',
         detail:
-          'Ingresa en la pestaña "Medicamentos" y pulsa "Nuevo medicamento". Completa el nombre comercial, principio activo/droga, dosis (ej. 50 mg), unidad, cantidad por toma, horarios y alerta mínima. Puedes cargar uno o varios lotes con su número de lote, cantidad y fecha de vencimiento; el stock total se calcula automáticamente.',
+          'Es la primera pestaña y muestra tus medicamentos activos agrupados. Usa el selector superior para alternar entre "Por horario" (cada hora con sus medicamentos ordenados por nombre) y "Por nombre" (cada medicamento con todos sus horarios ordenados cronológicamente).',
       },
       {
-        title: 'Control de lotes, vencimientos e historial',
+        title: 'Botón Tomar y reactivación al día siguiente',
         detail:
-          'Pulsa el botón "Lotes" en la tarjeta del medicamento para agregar nuevos lotes, revisar las fechas de vencimiento y consultar el historial completo de altas, reposiciones, consumos y ajustes. Al registrar una toma, se descuenta primero del lote con vencimiento más próximo.',
+          'Al tocar "Tomar", el sistema descuenta la dosis del stock (priorizando el lote con vencimiento más próximo) y el botón cambia a gris ("Tomado") quedando desactivado hasta el día siguiente, cuando vuelve a activarse automáticamente. En la vista "Por horario", cada hora se marca por separado.',
       },
       {
-        title: 'Registrar una toma',
+        title: 'Pestaña Stock: todos los medicamentos y Últimas tomas',
         detail:
-          'En la tarjeta del medicamento, pulsa "Registrar toma (-X)". El sistema descuenta automáticamente la dosis configurada del stock disponible (y del lote próximo a vencer) y guarda la fecha y hora en el panel lateral "Últimas tomas registradas".',
+          'Reúne los botones "Exportar PDF" y "Nuevo medicamento", el buscador, los filtros (en modo celular se abren en una lista desplegable con Todos, Tomas diarias, Reponer y Pausados), las tarjetas de cada medicamento y el bloque "Últimas tomas registradas".',
       },
       {
-        title: 'Reponer unidades y controlar alertas',
+        title: 'Agregar medicamentos, lotes y vencimientos',
         detail:
-          'Cuando compres una nueva caja o frasco, pulsa "Reponer", indica cuántas unidades sumar y, si deseas, registra el número de lote y fecha de vencimiento. Si el stock iguala o baja de la alerta mínima, el medicamento pasa a estado "Stock bajo" o "Sin stock" y aparece en el filtro "Reponer".',
+          'En la pestaña Stock pulsa "Nuevo medicamento". Completa nombre comercial, droga, dosis, unidad, cantidad por toma, horarios y stock mínimo. Puedes cargar uno o varios lotes con número de lote y fecha de vencimiento; el stock total se calcula automáticamente.',
       },
       {
-        title: 'Pausar o reanudar un medicamento',
+        title: 'Reponer, pausar, reanudar y revisar lotes',
         detail:
-          'Si suspendiste temporalmente un medicamento pero quieres conservar su stock guardado, pulsa "Pausar" en su tarjeta. Mientras esté en pausa no aparecerá en la vista ni en el panel de "Tomas diarias" ni generará alertas de stock bajo; puedes volver a activarlo en cualquier momento con "Reanudar".',
+          'En cada tarjeta puedes usar "Registrar toma (-X)", "Reponer" (sumar unidades y nuevo lote), "Lotes" (ver vencimientos e historial), "Pausar" / "Reanudar" (si suspendes temporalmente un medicamento sin borrar su stock), editar o eliminar.',
       },
       {
-        title: 'Alarma sonora y música personalizada',
+        title: 'Exportar listado en PDF',
         detail:
-          'Al llegar la hora programada de cualquier medicamento activo, suena la alarma con un aviso para registrar la toma, posponer o detener. Desde "Alarma y música" (o el botón "Alarma activa" en la barra superior) puedes elegir entre varias melodías integradas o subir tu propia canción o sonido MP3/WAV/M4A.',
-      },
-      {
-        title: 'Buscar, editar y exportar a PDF',
-        detail:
-          'Usa el buscador para filtrar por nombre comercial, droga o notas. También puedes modificar datos con el botón de edición, eliminar registros o pulsar "Exportar PDF" para obtener un listado impreso actualizado.',
+          'Dentro de la pestaña Stock pulsa "Exportar PDF" para generar y descargar un listado actualizado de tus medicamentos.',
       },
     ],
     tips: [
-      'Pastillerito calcula los días restantes estimados (~X días restantes) combinando la cantidad por toma y la cantidad de horarios diarios.',
-      'Si el stock actual es menor que la cantidad por toma, el botón "Registrar toma" se deshabilita para evitar valores negativos.',
+      'Los medicamentos en pausa no aparecen en "Tomas diarias" ni generan alertas de stock bajo.',
+      'Pastillerito estima los días restantes (~X días restantes) según la dosis y la cantidad de horarios diarios.',
+      'Si el stock disponible es menor que la dosis por toma, el botón "Tomar" se deshabilita para evitar números negativos.',
     ],
-    actionLabel: 'Ir a Medicamentos',
+    actionLabel: 'Ir a Stock',
+    action: {type: 'nav', section: 'medicamentos'},
+  },
+  {
+    id: 'alarmas-segundo-plano',
+    number: '03',
+    title: 'Alarmas y Segundo Plano',
+    subtitle: 'Notificaciones agrupadas y música personalizada',
+    icon: Bell,
+    summary:
+      'Configura las melodías y alertas desde Configuración → Alarma y música (o la barra superior en computadora) y confirma tus tomas desde la ventana emergente.',
+    steps: [
+      {
+        title: 'Ventana emergente y notificaciones agrupadas',
+        detail:
+          'Al llegar la hora programada, aparece una ventana emergente sobre la pantalla de medicamentos preguntando si tomaste tu medicación, con opciones para confirmar cada una, confirmar todas o posponer (5, 10, 15 o 30 min). Si dos o más medicamentos tienen el mismo horario, aparecen juntos en la misma ventana y en la misma notificación.',
+      },
+      {
+        title: 'Notificaciones y sonido en segundo plano',
+        detail:
+          'En Configuración → Alarma y música activa "Notificaciones y sonido en segundo plano" y concede el permiso del navegador. Así las alertas siguen usando el Service Worker, vibración, reproducción continua de audio y controles en la pantalla de bloqueo mientras la app esté abierta o minimizada. Al tocar la notificación se vuelve a abrir la pantalla de medicamentos.',
+      },
+      {
+        title: 'Recuperación tras suspensión breve',
+        detail:
+          'Si el teléfono suspendió el navegador en el minuto exacto de la alarma y vuelve a activarse dentro de los siguientes 15 minutos, Pastillerito igualmente dispara el recordatorio pendiente.',
+      },
+      {
+        title: 'Música general o por medicamento',
+        detail:
+          'Puedes elegir una melodía integrada o subir tu propio audio MP3/WAV/M4A desde Configuración → Alarma y música. También puedes asignar un tono distinto a cada medicamento desde "Editar medicamento → Música de alarma para este medicamento" y escucharlo con "Probar".',
+      },
+    ],
+    tips: [
+      'En aplicaciones web/PWA las alarmas locales suenan mientras la app permanezca abierta o minimizada en segundo plano; si el sistema la cierra por completo, debes volver a abrirla.',
+      'Desde Configuración → Alarma y música tienes el botón "Probar alarma" para verificar la notificación y el sonido antes de necesitarlo.',
+    ],
+    actionLabel: 'Ir a Stock',
     action: {type: 'nav', section: 'medicamentos'},
   },
   {
     id: 'historia-clinica',
-    number: '03',
+    number: '04',
     title: 'Historia Clínica y Adjuntos',
-    subtitle: 'Consultas, estudios, rutas y visor integrado',
+    subtitle: 'Consultas, estudios, filtros desplegables y visor integrado',
     icon: FileText,
     summary:
       'Centraliza consultas médicas, análisis de laboratorio, diagnósticos, recetas, vacunas y guardias junto con sus archivos PDF, imágenes o textos para consultarlos cuando los necesites.',
@@ -140,26 +174,26 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         title: 'Crear una nueva entrada clínica',
         detail:
-          'Pulsa el botón "Nueva entrada" en la barra superior (disponible desde cualquier pantalla) o "Nueva entrada clínica". Elige la fecha, el tipo de registro, título o motivo, especialidad, médico, centro/laboratorio y un resumen clínico.',
+          'Pulsa "Nueva entrada clínica" (en modo celular aparece centrado y del mismo tamaño junto a "Exportar PDF") o "Nueva entrada" en la barra superior de computadora. Completa fecha, tipo de registro, título, especialidad, profesional, centro y resumen clínico.',
       },
       {
         title: 'Adjuntar estudios y guardar la ruta',
         detail:
-          'Dentro de "Referencia de estudio / archivo adjunto", puedes anotar el código o protocolo del estudio y luego pulsar "Buscar archivo para adjuntar" (o arrastrar el archivo al recuadro). Puedes adjuntar uno o varios PDFs, imágenes o documentos de texto, y editar su etiqueta de referencia o ruta.',
+          'Dentro de "Referencia de estudio / archivo adjunto", puedes anotar el código o protocolo del estudio y adjuntar uno o varios PDFs, imágenes o documentos de texto arrastrándolos o seleccionándolos desde tu dispositivo.',
       },
       {
         title: 'Ver, descargar o copiar la ruta de un archivo',
         detail:
-          'En "Historia Clínica" puedes alternar entre "Entradas clínicas" y "Archivos adjuntos". En cualquiera de las dos vistas, pulsa "Ver archivo" para abrir el visor integrado (con cambio de página y zoom para PDFs, zoom y rotación para imágenes, y lectura para textos), copiar la ruta o descargar el archivo.',
+          'Alterna entre "Entradas clínicas" y "Archivos adjuntos". Pulsa "Ver archivo" para abrir el visor integrado (con páginas y zoom para PDFs, zoom y rotación para imágenes, y lectura para textos), copiar la ruta o descargar el archivo.',
       },
       {
-        title: 'Filtrar, buscar y exportar historia completa',
+        title: 'Filtrar, buscar y exportar en PDF',
         detail:
-          'Filtra por categoría (Estudios, Consultas, Recetas, Diagnósticos, Vacunas) o busca por título, profesional, código de referencia o nombre/ruta de archivo. Pulsa "Exportar PDF" para generar un resumen documental.',
+          'Filtra por categoría (Todos, Estudios, Consultas, Recetas, Diagnósticos, Vacunas; en celular se abre como lista desplegable que se oculta al elegir) o busca por título, profesional, código o nombre de archivo. Pulsa "Exportar PDF" para generar un resumen documental.',
       },
     ],
     tips: [
-      'Al adjuntar un único archivo cuando el título aún está vacío, Pastillerito sugiere automáticamente un título limpio basado en el nombre del archivo.',
+      'Al adjuntar un único archivo con el título vacío, Pastillerito sugiere automáticamente un título limpio basado en el nombre del archivo.',
       'Todos los archivos adjuntos se conservan localmente en el dispositivo para poder abrirlos incluso sin internet.',
     ],
     actionLabel: 'Ir a Historia Clínica',
@@ -167,7 +201,7 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
   },
   {
     id: 'tratamientos',
-    number: '04',
+    number: '05',
     title: 'Tratamientos Médicos',
     subtitle: 'Esquemas terapéuticos vinculados al stock',
     icon: ClipboardList,
@@ -177,30 +211,30 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         title: 'Crear un tratamiento',
         detail:
-          'En la sección "Tratamientos", pulsa "Nuevo tratamiento". Carga el nombre del esquema (ej. Esquema antibiótico 7 días), condición o diagnóstico, profesional que indica, fecha de inicio, fecha de fin estimado e instrucciones.',
+          'En la sección "Tratamientos", pulsa "Nuevo tratamiento". Carga el nombre del esquema, condición o diagnóstico, profesional, fecha de inicio, fecha de fin estimado e instrucciones.',
       },
       {
         title: 'Vincular medicamentos del stock o crear uno nuevo',
         detail:
-          'En "Vincular medicamentos del stock", abre la lista desplegable para elegir cualquier medicamento ya cargado en el perfil. Si el medicamento todavía no existe en tu inventario, elige "+ Agregar medicamento nuevo al stock..." en la lista o pulsa el botón "Nuevo medicamento" para cargarlo y vincularlo en el momento.',
+          'En "Vincular medicamentos del stock", elige cualquier medicamento ya cargado en el perfil o selecciona "+ Agregar medicamento nuevo al stock..." para cargarlo y vincularlo en el momento.',
       },
       {
         title: 'Gestionar medicamentos vinculados y estado',
         detail:
-          'Puedes vincular varios medicamentos a un mismo tratamiento o quitar alguno tocando la "×" junto a su nombre. Luego, desde el listado principal, cambia el estado entre "Activo", "En pausa" o "Completado" según avance la indicación médica.',
+          'Puedes vincular varios medicamentos o quitar alguno con la "×". Desde el listado principal cambia el estado entre "Activo", "En pausa" o "Completado".',
       },
     ],
     tips: [
-      'Los medicamentos creados desde "Nuevo tratamiento" quedan guardados automáticamente en la pestaña "Medicamentos" para controlar su stock y registrar tomas.',
+      'Los medicamentos creados desde "Nuevo tratamiento" quedan guardados automáticamente en la pestaña "Stock" para controlar sus lotes y tomas diarias.',
     ],
     actionLabel: 'Ir a Tratamientos',
     action: {type: 'nav', section: 'tratamientos'},
   },
   {
     id: 'almanaque',
-    number: '05',
+    number: '06',
     title: 'Almanaque Médico',
-    subtitle: 'Turnos, controles y sincronización con historia clínica',
+    subtitle: 'Turnos, controles y alarmas anticipadas',
     icon: Calendar,
     summary:
       'Visualiza en un calendario mensual tus próximos turnos médicos, estudios programados, renovaciones de recetas y controles, junto con las entradas clínicas de cada fecha.',
@@ -208,28 +242,28 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         title: 'Explorar días y navegar entre meses',
         detail:
-          'Usa las flechas o el botón "Hoy" para moverte por el calendario. Cada casilla muestra la cantidad de eventos agendados ("ev.") y de entradas de historia clínica ("hc") registradas en esa fecha.',
+          'Usa las flechas o el botón "Hoy" para moverte por el calendario. Cada casilla indica la cantidad de eventos agendados ("ev.") y entradas de historia clínica ("hc") registradas ese día.',
       },
       {
-        title: 'Agendar un nuevo evento y alarma anticipada',
+        title: 'Agendar un evento y su alarma anticipada',
         detail:
-          'Selecciona un día en la grilla y pulsa "Agendar evento" (o "Agregar" en el panel "Agenda del día"). Indica título, fecha, hora, categoría (Turno médico, Estudio, Renovar receta, Control o Farmacia), lugar y configura la alarma eligiendo cuántos días antes debe sonar y qué melodía o archivo MP3 reproducir.',
+          'Selecciona un día y pulsa "Agendar evento" (o "Agregar" en "Agenda del día"). Indica título, fecha, hora, categoría, lugar y elige cuántos días antes debe sonar la alarma y qué melodía o audio reproducir.',
       },
       {
         title: 'Marcar realizados o eliminar',
         detail:
-          'En la agenda del día seleccionado, toca el botón de verificación (✓) para marcar un turno o tarea como completada, o el ícono de papelera para eliminarlo.',
+          'En la agenda del día seleccionado, toca el botón de verificación (✓) para marcar un turno como completado o el ícono de papelera para eliminarlo.',
       },
     ],
     tips: [
-      'No hace falta duplicar turnos pasados si ya cargaste la consulta en Historia Clínica: aparecerán automáticamente en el día correspondiente del almanaque.',
+      'Las entradas de Historia Clínica se muestran automáticamente en su fecha correspondiente del almanaque.',
     ],
     actionLabel: 'Ir al Almanaque',
     action: {type: 'nav', section: 'almanaque'},
   },
   {
     id: 'calculadoras',
-    number: '06',
+    number: '07',
     title: 'Calculadoras de Dosis y Stock',
     subtitle: 'Cobertura de stock, simulación y conversión de jarabes',
     icon: Calculator,
@@ -239,48 +273,48 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         title: 'Días de medicación según tu stock guardado',
         detail:
-          'Ingresa la cantidad de días a cubrir para ver de inmediato el balance de todos tus medicamentos guardados y actualizar o sumar unidades al stock con un clic.',
+          'Ingresa la cantidad de días a cubrir para ver el balance de todos tus medicamentos y actualizar o sumar unidades al stock con un clic.',
       },
       {
         title: 'Simulador individual de stock',
         detail:
-          'Ingresa las unidades disponibles, unidades por toma y tomas por día para obtener al instante cuántos días dura un envase y la fecha aproximada de agotamiento.',
+          'Ingresa unidades disponibles, unidades por toma y tomas por día para obtener cuántos días dura un envase y su fecha aproximada de agotamiento.',
       },
       {
         title: 'Conversor jarabe (mg → mL)',
         detail:
-          'Carga la dosis indicada en miligramos y la concentración impresa en el envase (por ejemplo, 250 mg cada 5 mL) para saber cuántos mililitros corresponden administrar.',
+          'Carga la dosis indicada en miligramos y la concentración del envase (por ejemplo, 250 mg cada 5 mL) para calcular los mililitros a administrar.',
       },
     ],
     tips: [
-      'Las calculadoras son herramientas de apoyo orientativas: confirma siempre cualquier dosis o cambio con la indicación de tu médico o farmacéutico.',
+      'Las calculadoras son orientativas: confirma siempre cualquier dosis o cambio con tu médico o farmacéutico.',
     ],
     actionLabel: 'Ir a Calculadoras',
     action: {type: 'nav', section: 'calculadoras'},
   },
   {
     id: 'respaldo',
-    number: '07',
+    number: '08',
     title: 'Respaldo JSON y Privacidad',
     subtitle: 'Copias de seguridad portables y restauración',
     icon: DatabaseBackup,
     summary:
-      'Toda tu información médica permanece exclusivamente en tu navegador. Usa el respaldo JSON para guardar una copia completa o trasladar tus datos a otro equipo.',
+      'Toda tu información médica permanece exclusivamente en tu navegador. Usa el respaldo JSON para guardar una copia completa o trasladar tus datos a otro dispositivo.',
     steps: [
       {
         title: 'Exportar una copia de seguridad completa',
         detail:
-          'Pulsa "Respaldo JSON" en la barra superior. Mantén marcada la opción "Incluir copia binaria de los archivos clínicos adjuntos" si deseas respaldar también los PDFs, imágenes y textos adjuntos, y pulsa "Exportar JSON".',
+          'Abre "Respaldo JSON" desde Configuración (en celular) o la barra superior (en computadora). Mantén marcada la opción para incluir archivos clínicos adjuntos si deseas respaldar también PDFs, imágenes y textos, y pulsa "Exportar JSON".',
       },
       {
         title: 'Restaurar datos desde un respaldo',
         detail:
-          'En el mismo cuadro de "Respaldo JSON Offline", pulsa "Restaurar JSON" y selecciona un archivo ".json" exportado previamente por Pastillerito para recuperar perfiles, stock, tratamientos, almanaque, historia y adjuntos.',
+          'En la misma ventana, pulsa "Restaurar JSON" y elige un archivo ".json" exportado previamente por Pastillerito para recuperar perfiles, stock, tratamientos, almanaque, historia clínica y adjuntos.',
       },
     ],
     tips: [
-      'Se recomienda exportar un respaldo JSON periódicamente (por ejemplo, una vez al mes o luego de cargar estudios importantes) y guardarlo en un lugar seguro.',
-      'Si borras los datos del navegador o cambias de dispositivo, el archivo JSON te permite recuperar toda la historia sin pérdidas.',
+      'Conviene exportar un respaldo JSON periódicamente y guardarlo en un lugar seguro.',
+      'Si borras los datos del navegador o cambias de teléfono, el archivo JSON te permite recuperar toda la información.',
     ],
     actionLabel: 'Abrir Respaldo JSON',
     action: {type: 'backup'},
@@ -453,7 +487,7 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({onClose, onActi
                   No se encontraron temas para "{searchQuery}"
                 </p>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Prueba buscando palabras como "stock", "adjuntar", "tratamiento", "PDF" o "respaldo".
+                  Prueba buscando palabras como "toma", "alarma", "segundo plano", "stock", "adjuntar" o "respaldo".
                 </p>
                 <button
                   type="button"
@@ -536,7 +570,7 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({onClose, onActi
                 )}
 
                 {/* Chapter Footer Pagination */}
-                <div className="flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-slate-800">
                   {(() => {
                     const idx = filteredChapters.findIndex((c) => c.id === selectedChapter.id);
                     const prev = idx > 0 ? filteredChapters[idx - 1] : null;

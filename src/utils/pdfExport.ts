@@ -1,6 +1,7 @@
 import {jsPDF} from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {ClinicalEntry, Medication, Profile} from '../types';
+import {formatClinicalVitalsForPdf} from './clinicalVitals';
 import {
   getProfileEmergencyContacts,
   getProfilePathologies,
@@ -44,6 +45,8 @@ export function exportClinicalHistoryPdf(profile: Profile, entries: ClinicalEntr
             .map((att) => `${att.fileName} (${att.filePath})`)
             .join('\n')
         : 'Sin adjuntos';
+    const vitalsText = formatClinicalVitalsForPdf(entry.vitals);
+    const summaryWithVitals = [vitalsText, entry.summary].filter(Boolean).join('\n') || '—';
     return [
       entry.date,
       entry.type.toUpperCase(),
@@ -51,7 +54,7 @@ export function exportClinicalHistoryPdf(profile: Profile, entries: ClinicalEntr
       [entry.doctor, entry.institution].filter(Boolean).join(' · ') || '—',
       entry.studyReference || '—',
       attachmentsText,
-      entry.summary || '—',
+      summaryWithVitals,
     ];
   });
 
