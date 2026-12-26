@@ -65,6 +65,7 @@ import {
   isScheduledTimeDueNow,
   showSystemNotification,
   startAlarmClockWorker,
+  triggerAlarmVibration,
 } from './utils/backgroundNotifications';
 import {isMedicationDueOnDate} from './utils/medicationSchedule';
 import {
@@ -141,7 +142,7 @@ export default function App() {
   );
   const [alarmSoundPlaying, setAlarmSoundPlaying] = useState(false);
   const [alarmToast, setAlarmToast] = useState<{
-    kind: 'taken' | 'snoozed';
+    kind: 'taken' | 'snoozed' | 'refill';
     message: string;
   } | null>(null);
 
@@ -206,7 +207,8 @@ export default function App() {
 
   useEffect(() => {
     if (!alarmToast) return;
-    const timer = window.setTimeout(() => setAlarmToast(null), 4500);
+    const duration = alarmToast.kind === 'refill' ? 7500 : 4500;
+    const timer = window.setTimeout(() => setAlarmToast(null), duration);
     return () => window.clearTimeout(timer);
   }, [alarmToast]);
 
@@ -534,12 +536,24 @@ export default function App() {
   }, [profileEvents, ringingAlarm]);
 
   // Medication handlers
-  const handleLogIntake = (medicationId: string, scheduledTime?: string) => {
+  const handleLogIntake = (medicationId: string, scheduledTime?: string): boolean => {
+    const targetMed = state.medications.find((m) => m.id === medicationId);
+    if (!targetMed || targetMed.paused || targetMed.stock < targetMed.dosePerIntake) {
+      return false;
+    }
+
     const now = new Date().toISOString();
+    const nextStock = Number((targetMed.stock - targetMed.dosePerIntake).toFixed(2));
+    const refillThreshold = Math.max(0, targetMed.minStock);
+    const shouldAlertRefill =
+      targetMed.refillAlarmEnabled !== false &&
+      refillThreshold > 0 &&
+      nextStock <= refillThreshold;
+
     setState((prev) => {
       const med = prev.medications.find((m) => m.id === medicationId);
       if (!med || med.paused || med.stock < med.dosePerIntake) return prev;
-      const nextStock = Number((med.stock - med.dosePerIntake).toFixed(2));
+      const computedStock = Number((med.stock - med.dosePerIntake).toFixed(2));
 
       let nextBatches = med.batches;
       let nextHistory = med.batchHistory ?? [];
@@ -571,7 +585,7 @@ export default function App() {
           m.id === medicationId
             ? {
                 ...m,
-                stock: nextStock,
+                stock: computedStock,
                 batches: nextBatches,
                 batchHistory: nextHistory.length > 0 ? nextHistory : m.batchHistory,
                 updatedAt: now,
@@ -594,6 +608,27 @@ export default function App() {
         ],
       };
     });
+
+    if (shouldAlertRefill) {
+      const title = formatMedicationTitle(targetMed);
+      const alertMessage =
+        nextStock <= 0
+          ? `Alarma de recarga: te quedaste sin ${title}. Recargar ahora.`
+          : `Alarma de recarga: te quedan ${nextStock} ${targetMed.unit} de ${title}. Recargar nuevamente.`;
+      setAlarmToast({kind: 'refill', message: alertMessage});
+      triggerAlarmVibration();
+      if (alarmSettings.useNotifications) {
+        void showSystemNotification('Pastillerito · Alarma de recarga', {
+          body: alertMessage,
+          tag: `pastillerito_refill_${targetMed.id}`,
+          requireInteraction: true,
+          data: {url: '/', nav: 'medicamentos'},
+        });
+      }
+      return true;
+    }
+
+    return false;
   };
 
   const handleRestock = (
@@ -1187,12 +1222,12 @@ export default function App() {
 
   const handleAlarmTakeSingle = (medId: string) => {
     const med = profileMeds.find((m) => m.id === medId);
-    handleLogIntake(medId, ringingAlarm?.scheduledTime);
-    if (med && !med.paused && med.stock >= med.dosePerIntake) {
+    const triggeredRefill = handleLogIntake(medId, ringingAlarm?.scheduledTime);
+    if (!triggeredRefill && med && !med.paused && med.stock >= med.dosePerIntake) {
       const remaining = Number((med.stock - med.dosePerIntake).toFixed(2));
       setAlarmToast({
         kind: 'taken',
-        message: `Toma confirmada: se descontó ${med.dosePerIntake} ${med.unit} de ${med.name} (stock restante: ${remaining} ${med.unit}).`,
+        message: `Toma confirmada: se descontó ${med.dosePerIntake} ${med.unit} de ${med.name} (stock total: ${remaining} ${med.unit}).`,
       });
     }
     setRingingAlarm((prev) => {
@@ -1211,23 +1246,28 @@ export default function App() {
     const takeableMeds = ringingMeds.filter(
       (med) => !med.paused && med.stock >= med.dosePerIntake
     );
+    let anyRefill = false;
     for (const med of takeableMeds) {
-      handleLogIntake(med.id, ringingAlarm?.scheduledTime);
+      if (handleLogIntake(med.id, ringingAlarm?.scheduledTime)) {
+        anyRefill = true;
+      }
     }
-    if (takeableMeds.length === 1) {
-      const med = takeableMeds[0];
-      const remaining = Number((med.stock - med.dosePerIntake).toFixed(2));
-      setAlarmToast({
-        kind: 'taken',
-        message: `Toma confirmada: se descontó ${med.dosePerIntake} ${med.unit} de ${med.name} (stock restante: ${remaining} ${med.unit}).`,
-      });
-    } else if (takeableMeds.length > 1) {
-      setAlarmToast({
-        kind: 'taken',
-        message: `Tomas confirmadas: ${takeableMeds
-          .map((m) => formatMedicationTitle(m))
-          .join(', ')} (descontadas del stock).`,
-      });
+    if (!anyRefill) {
+      if (takeableMeds.length === 1) {
+        const med = takeableMeds[0];
+        const remaining = Number((med.stock - med.dosePerIntake).toFixed(2));
+        setAlarmToast({
+          kind: 'taken',
+          message: `Toma confirmada: se descontó ${med.dosePerIntake} ${med.unit} de ${med.name} (stock total: ${remaining} ${med.unit}).`,
+        });
+      } else if (takeableMeds.length > 1) {
+        setAlarmToast({
+          kind: 'taken',
+          message: `Tomas confirmadas: ${takeableMeds
+            .map((m) => formatMedicationTitle(m))
+            .join(', ')} (descontadas del stock).`,
+        });
+      }
     }
     setRingingAlarm((prev) => {
       if (!prev || prev.events.length === 0) {
@@ -1932,6 +1972,8 @@ export default function App() {
         >
           {alarmToast.kind === 'taken' ? (
             <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          ) : alarmToast.kind === 'refill' ? (
+            <Bell className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
           ) : (
             <Clock className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
           )}

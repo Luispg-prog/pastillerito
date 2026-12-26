@@ -131,6 +131,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
   const [dosage, setDosage] = useState('');
   const [stock, setStock] = useState('30');
   const [minStock, setMinStock] = useState('8');
+  const [refillAlarmEnabled, setRefillAlarmEnabled] = useState(true);
   const [unit, setUnit] = useState('comp.');
   const [dosePerIntake, setDosePerIntake] = useState('1');
   const [scheduleTimesText, setScheduleTimesText] = useState('08:00, 20:00');
@@ -171,6 +172,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     setDosage('');
     setStock('30');
     setMinStock('8');
+    setRefillAlarmEnabled(true);
     setUnit('comp.');
     setDosePerIntake('1');
     setScheduleTimesText('08:00, 20:00');
@@ -201,6 +203,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     setDosage(med.dosage);
     setStock(String(med.stock));
     setMinStock(String(med.minStock));
+    setRefillAlarmEnabled(med.refillAlarmEnabled !== false);
     setUnit(med.unit);
     setDosePerIntake(String(med.dosePerIntake));
     setScheduleTimesText(med.scheduleTimes.join(', '));
@@ -403,6 +406,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
         dosage: dosage.trim(),
         stock: computedStock,
         minStock: Math.max(0, Number(minStock) || 0),
+        refillAlarmEnabled,
         unit: unit.trim() || 'u.',
         dosePerIntake: Math.max(0.25, Number(dosePerIntake) || 1),
         scheduleTimes: times,
@@ -430,6 +434,16 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
 
   const lowStockCount = useMemo(
     () => activeMeds.filter((m) => m.stock <= m.minStock).length,
+    [activeMeds]
+  );
+
+  const refillAlarmMeds = useMemo(
+    () =>
+      activeMeds.filter(
+        (m) =>
+          m.stock <= 0 ||
+          (m.minStock > 0 && m.refillAlarmEnabled !== false && m.stock <= m.minStock)
+      ),
     [activeMeds]
   );
 
@@ -744,7 +758,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                               {formatMedicationTitle(med)}
                             </p>
                             <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
-                              {med.dosePerIntake} {med.unit} · Stock: {med.stock}
+                              {med.dosePerIntake} {med.unit} · Stock de recarga: {med.minStock}
                               {(() => {
                                 const recLabel = getRecurrenceShortLabel(med.scheduleRecurrence);
                                 return recLabel ? (
@@ -755,6 +769,36 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                                 ) : null;
                               })()}
                             </p>
+                            {(() => {
+                              const toRefill = Number((med.stock - med.minStock).toFixed(2));
+                              if (med.stock <= 0) {
+                                return (
+                                  <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                                    <AlertTriangle className="h-3 w-3 shrink-0" />
+                                    Sin stock · Recargar ahora
+                                  </p>
+                                );
+                              }
+                              if (med.minStock > 0 && med.stock <= med.minStock) {
+                                return (
+                                  <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                                    <Bell className="h-3 w-3 shrink-0" />
+                                    {med.refillAlarmEnabled !== false
+                                      ? 'Alarma de recarga'
+                                      : 'Stock bajo'}
+                                    : quedan {med.stock} {med.unit}
+                                  </p>
+                                );
+                              }
+                              if (med.minStock > 0) {
+                                return (
+                                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                    Faltan <span className="font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-300">{toRefill} {med.unit}</span> para recarga
+                                  </p>
+                                );
+                              }
+                              return null;
+                            })()}
                           </div>
                           <button
                             type="button"
@@ -836,7 +880,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                             </p>
                             <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
                               {med.dosage ? `${med.dosage} · ` : ''}
-                              {med.dosePerIntake} {med.unit} · Stock: {med.stock}
+                              {med.dosePerIntake} {med.unit} · Stock de recarga: {med.minStock}
                               {(() => {
                                 const recLabel = getRecurrenceShortLabel(med.scheduleRecurrence);
                                 return recLabel ? (
@@ -847,6 +891,36 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                                 ) : null;
                               })()}
                             </p>
+                            {(() => {
+                              const toRefill = Number((med.stock - med.minStock).toFixed(2));
+                              if (med.stock <= 0) {
+                                return (
+                                  <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                                    <AlertTriangle className="h-3 w-3 shrink-0" />
+                                    Sin stock · Recargar ahora
+                                  </p>
+                                );
+                              }
+                              if (med.minStock > 0 && med.stock <= med.minStock) {
+                                return (
+                                  <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                                    <Bell className="h-3 w-3 shrink-0" />
+                                    {med.refillAlarmEnabled !== false
+                                      ? 'Alarma de recarga'
+                                      : 'Stock bajo'}
+                                    : quedan {med.stock} {med.unit}
+                                  </p>
+                                );
+                              }
+                              if (med.minStock > 0) {
+                                return (
+                                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                    Faltan <span className="font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-300">{toRefill} {med.unit}</span> para recarga
+                                  </p>
+                                );
+                              }
+                              return null;
+                            })()}
                           </div>
                           <button
                             type="button"
@@ -896,8 +970,52 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
           </div>
         </div>
       ) : (
-        /* Second Tab: Stock — Actions, Filters, All Medications + Recent Intakes */
+        /* Second Tab: Stock — Actions, Refill Alerts, Filters, All Medications + Recent Intakes */
         <>
+          {refillAlarmMeds.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900/60 dark:bg-amber-950/30">
+              <div className="flex items-center gap-2 text-sm font-bold text-amber-900 dark:text-amber-200">
+                <Bell className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  Alarma de recarga ({refillAlarmMeds.length}{' '}
+                  {refillAlarmMeds.length === 1 ? 'medicamento' : 'medicamentos'})
+                </span>
+              </div>
+              <ul className="mt-2.5 divide-y divide-amber-200/70 dark:divide-amber-900/50">
+                {refillAlarmMeds.map((med) => (
+                  <li
+                    key={med.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {formatMedicationTitle(med)}
+                      </p>
+                      <p className="font-mono text-xs tabular-nums text-amber-800 dark:text-amber-300">
+                        {med.stock <= 0
+                          ? `Sin stock · Stock de recarga: ${med.minStock} ${med.unit}`
+                          : `Quedan ${med.stock} ${med.unit} · Stock de recarga: ${med.minStock} ${med.unit}`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRestockTarget(med);
+                        setRestockQty('20');
+                        setRestockLotNumber('');
+                        setRestockLotExp('');
+                      }}
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700 whitespace-nowrap"
+                    >
+                      <PackagePlus className="h-3.5 w-3.5" />
+                      Recargar
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end sm:gap-2.5">
             <button
               type="button"
@@ -1043,6 +1161,8 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                 const isPaused = Boolean(med.paused);
                 const isOut = med.stock <= 0;
                 const isLow = med.stock <= med.minStock;
+                const refillAlarmOn = med.refillAlarmEnabled !== false && med.minStock > 0;
+                const remainingToRefill = Number((med.stock - med.minStock).toFixed(2));
                 const avgDailyTakes = getAverageDailyTakes(med);
                 const dailyUsage = med.dosePerIntake * avgDailyTakes;
                 const estDays = dailyUsage > 0 ? Math.floor(med.stock / dailyUsage) : null;
@@ -1116,14 +1236,29 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                         })()}
                       </div>
 
-                      <div className="flex flex-wrap items-baseline justify-between gap-2 pt-0.5 text-left sm:block sm:shrink-0 sm:pt-0 sm:text-right">
-                        <div className="font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                          {med.stock}{' '}
-                          <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 sm:text-xs">
-                            {med.unit}
-                          </span>
+                      <div className="flex flex-col gap-1 pt-0.5 text-left sm:shrink-0 sm:pt-0 sm:text-right">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 sm:flex-col sm:items-end sm:gap-y-0">
+                          <div>
+                            <span className="mr-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                              Stock total
+                            </span>
+                            <span className="font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                              {med.stock}{' '}
+                              <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 sm:text-xs">
+                                {med.unit}
+                              </span>
+                            </span>
+                          </div>
+                          {med.minStock > 0 && (
+                            <div className="text-[12px] text-slate-500 dark:text-slate-400 sm:text-[11px]">
+                              Stock de recarga:{' '}
+                              <strong className="font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                                {med.minStock} {med.unit}
+                              </strong>
+                            </div>
+                          )}
                         </div>
-                        <div className="flex items-center justify-start gap-1 text-[13px] font-medium sm:mt-0.5 sm:justify-end sm:text-xs">
+                        <div className="flex flex-wrap items-center justify-start gap-1.5 text-[13px] font-medium sm:mt-0.5 sm:justify-end sm:text-xs">
                           {isPaused ? (
                             <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
                               <PauseCircle className="h-3.5 w-3.5" />
@@ -1132,12 +1267,25 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                           ) : isOut ? (
                             <span className="inline-flex items-center gap-1 text-red-600 dark:text-red-400">
                               <AlertTriangle className="h-3.5 w-3.5" />
-                              Sin stock
+                              Sin stock · Recargar ahora
                             </span>
                           ) : isLow ? (
-                            <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-                              <AlertTriangle className="h-3.5 w-3.5" />
-                              {estDays !== null ? `Stock bajo · ~${estDays}d` : 'Stock bajo'}
+                            <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
+                              {refillAlarmOn ? (
+                                <Bell className="h-3.5 w-3.5" />
+                              ) : (
+                                <AlertTriangle className="h-3.5 w-3.5" />
+                              )}
+                              {refillAlarmOn ? 'Alarma de recarga' : 'Stock bajo'} · Quedan{' '}
+                              {med.stock} {med.unit}
+                            </span>
+                          ) : med.minStock > 0 ? (
+                            <span className="inline-flex flex-wrap items-center gap-x-1.5 text-emerald-700 dark:text-emerald-400 sm:justify-end">
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                Faltan {remainingToRefill} {med.unit} para recargar
+                                {estDays !== null ? ` · ~${estDays}d` : ''}
+                              </span>
                             </span>
                           ) : estDays !== null ? (
                             <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
@@ -1362,10 +1510,11 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Stock actual
+                    Stock total
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.5"
                     disabled={batchesDraft.length > 0}
@@ -1381,19 +1530,21 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                         : stock
                     }
                     onChange={(e) => setStock(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:disabled:bg-slate-800/60"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-base tabular-nums disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:disabled:bg-slate-800/60 sm:text-sm"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Alerta mínima
+                    Stock de recarga
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
+                    step="0.5"
                     value={minStock}
                     onChange={(e) => setMinStock(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-base tabular-nums dark:border-slate-700 dark:bg-slate-800 sm:text-sm"
                   />
                 </div>
                 <div>
@@ -1405,10 +1556,44 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
                     placeholder="comp."
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-800 sm:text-sm"
                   />
                 </div>
               </div>
+
+              {(() => {
+                const effectiveTotal =
+                  batchesDraft.length > 0
+                    ? Number(
+                        batchesDraft
+                          .reduce((sum, b) => sum + b.remainingQuantity, 0)
+                          .toFixed(2)
+                      )
+                    : Math.max(0, Number(stock) || 0);
+                const threshold = Math.max(0, Number(minStock) || 0);
+                const leftBeforeAlarm = Number((effectiveTotal - threshold).toFixed(2));
+                return (
+                  <div className="space-y-1.5 rounded-xl border border-amber-200/80 bg-amber-50/50 px-3.5 py-2.5 dark:border-amber-900/50 dark:bg-amber-950/20">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={refillAlarmEnabled}
+                        onChange={(e) => setRefillAlarmEnabled(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-amber-600"
+                      />
+                      <Bell className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                      Activar alarma al llegar al stock de recarga
+                    </label>
+                    {threshold > 0 && (
+                      <p className="text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                        {effectiveTotal <= threshold
+                          ? `Alarma activa: el stock total (${effectiveTotal} ${unit || 'u.'}) ya alcanzó el stock de recarga (${threshold} ${unit || 'u.'}).`
+                          : `Te quedarán ${leftBeforeAlarm} ${unit || 'u.'} antes de que se active la alarma de recarga.`}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
@@ -1851,7 +2036,16 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
               Reponer stock — {formatMedicationTitle(restockTarget)}
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Stock actual: {restockTarget.stock} {restockTarget.unit}
+              Stock total: <strong className="font-mono text-slate-700 dark:text-slate-200">{restockTarget.stock} {restockTarget.unit}</strong>
+              {restockTarget.minStock > 0 && (
+                <>
+                  {' '}
+                  · Stock de recarga:{' '}
+                  <strong className="font-mono text-slate-700 dark:text-slate-200">
+                    {restockTarget.minStock} {restockTarget.unit}
+                  </strong>
+                </>
+              )}
             </p>
             <div className="mt-4 space-y-3">
               <div>

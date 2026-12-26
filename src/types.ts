@@ -85,6 +85,7 @@ export interface Medication {
   dosage: string;
   stock: number;
   minStock: number;
+  refillAlarmEnabled?: boolean;
   unit: string;
   dosePerIntake: number;
   scheduleTimes: string[];

@@ -100,23 +100,34 @@ export function exportMedicationsPdf(profile: Profile, medications: Medication[]
       : '—';
     const recLabel = getRecurrenceShortLabel(med.scheduleRecurrence);
     const baseTimes = med.scheduleTimes.join(', ') || 'Según necesidad';
+    const remainingToRefill = Number((med.stock - med.minStock).toFixed(2));
+    const statusLabel = med.paused
+      ? 'En pausa'
+      : med.stock <= 0
+        ? 'Sin stock (recargar)'
+        : med.minStock > 0 && med.stock <= med.minStock
+          ? `Recargar (quedan ${med.stock})`
+          : med.minStock > 0
+            ? `Faltan ${remainingToRefill} para recargar`
+            : 'Normal';
     return [
       med.name,
       med.genericName || '—',
       med.dosage,
       `${med.stock} ${med.unit}`,
+      med.minStock > 0 ? `${med.minStock} ${med.unit}` : '—',
       lotSummary,
       `${med.dosePerIntake} ${med.unit}`,
       med.paused ? 'En pausa' : recLabel ? `${baseTimes} (${recLabel})` : baseTimes,
-      med.paused ? 'En pausa' : med.stock <= med.minStock ? 'Stock bajo' : 'Normal',
+      statusLabel,
     ];
   });
 
   autoTable(doc, {
     startY: 32,
-    head: [['Medicamento', 'Droga', 'Dosis', 'Stock', 'Lote / Vto.', 'Por toma', 'Horarios', 'Estado']],
+    head: [['Medicamento', 'Droga', 'Dosis', 'Stock total', 'Recarga', 'Lote / Vto.', 'Por toma', 'Horarios', 'Estado']],
     body: rows,
-    styles: {fontSize: 8, cellPadding: 2.3},
+    styles: {fontSize: 7.5, cellPadding: 2.1},
     headStyles: {fillColor: [15, 23, 42], textColor: [255, 255, 255]},
   });
 
